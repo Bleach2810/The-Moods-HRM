@@ -814,15 +814,19 @@ export default function AdminPortal() {
   // Adjustments & Config Tab State
   const [adjActiveTab, setAdjActiveTab] = useState("payroll"); // "payroll", "history", "rules", "holidays", "wage_periods"
   
+  const getVnTodayStr = () => new Date(Date.now() + 7 * 3600000).toISOString().split("T")[0];
+
   // Staff Wage Periods (Lịch sử mức lương theo thời kỳ)
   const [staffWagePeriodsList, setStaffWagePeriodsList] = useState<any[]>([]);
   const [wageStaffId, setWageStaffId] = useState("");
   const [wageAmount, setWageAmount] = useState("");
-  const [wageFromDate, setWageFromDate] = useState("");
+  const [wageMode, setWageMode] = useState<"continuous" | "range">("continuous");
+  const [wageFromDate, setWageFromDate] = useState(() => new Date(Date.now() + 7 * 3600000).toISOString().split("T")[0]);
   const [wageToDate, setWageToDate] = useState("");
   const [wageNote, setWageNote] = useState("");
   const [editingWageId, setEditingWageId] = useState<string | null>(null);
   const [wageSearchQuery, setWageSearchQuery] = useState("");
+  const [editStaffWageEffectiveDate, setEditStaffWageEffectiveDate] = useState(() => new Date(Date.now() + 7 * 3600000).toISOString().split("T")[0]);
   const [configActiveTab, setConfigActiveTab] = useState("gps"); // "gps", "biometrics", "pin"
   const [oldPin, setOldPin] = useState("");
   const [newPin, setNewPin] = useState("");
@@ -1554,6 +1558,94 @@ export default function AdminPortal() {
     return matched[0].hourlyWage || defaultWage;
   };
 
+  const subtractOneDay = (dateStr: string) => {
+    const d = new Date(dateStr + "T00:00:00Z");
+    d.setUTCDate(d.getUTCDate() - 1);
+    return d.toISOString().split("T")[0];
+  };
+
+  const buildUpdatedWagePeriods = (
+    currentList: any[],
+    staffId: string,
+    staffName: string,
+    oldWage: number,
+    newWage: number,
+    fromDate: string,
+    toDate: string | null,
+    note: string,
+    editingId: string | null = null
+  ) => {
+    const prevDay = subtractOneDay(fromDate);
+    if (editingId) {
+      return currentList.map((item: any) =>
+        item.id === editingId
+          ? {
+              ...item,
+              employeeId: staffId,
+              employeeName: staffName || item.employeeName,
+              hourlyWage: newWage,
+              fromDate,
+              toDate: toDate || null,
+              note: note.trim()
+            }
+          : item
+      );
+    }
+
+    let nextList = [...currentList];
+    const staffPeriods = nextList.filter((p: any) => p.employeeId === staffId);
+
+    // Nếu tạo mốc liên tục (thay thế lương cho tới lần cập nhật tiếp theo)
+    if (!toDate) {
+      // Tự động đóng các mốc vô thời hạn cũ có ngày bắt đầu nhỏ hơn ngày áp dụng mới
+      nextList = nextList.map((p: any) => {
+        if (p.employeeId === staffId && !p.toDate && p.fromDate && p.fromDate < fromDate) {
+          return { ...p, toDate: prevDay };
+        }
+        return p;
+      });
+
+      // Nếu nhân viên chưa từng có mốc lương nào trước ngày áp dụng mới, tự động lưu lại mức lương cũ cho các ca trước đó
+      const hasPriorPeriod = staffPeriods.some((p: any) => p.fromDate && p.fromDate < fromDate);
+      if (!hasPriorPeriod && oldWage > 0 && oldWage !== newWage) {
+        nextList.push({
+          id: "wp-base-" + Date.now(),
+          employeeId: staffId,
+          employeeName: staffName,
+          hourlyWage: oldWage,
+          fromDate: "2020-01-01",
+          toDate: prevDay,
+          note: "Mức lương trước điều chỉnh",
+          createdAt: new Date(Date.now() - 1000).toISOString()
+        });
+      }
+    }
+
+    const newEntry = {
+      id: "wp-" + Date.now(),
+      employeeId: staffId,
+      employeeName: staffName,
+      hourlyWage: newWage,
+      fromDate,
+      toDate: toDate || null,
+      note: note.trim(),
+      createdAt: new Date().toISOString()
+    };
+
+    return [newEntry, ...nextList];
+  };
+
+  const saveWagePeriodsConfig = async (updated: any[]) => {
+    const res = await fetch(`${getApiBaseUrl()}/api/attendance/config?locationId=${activeLocation?.id || "govap-branch"}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify([
+        { configKey: "StaffWagePeriods", configValue: JSON.stringify(updated), description: "Lịch sử mức lương theo từng thời kỳ của nhân viên (JSON)" }
+      ])
+    });
+    return res.ok;
+  };
+
   const handleSaveWagePeriod = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!wageStaffId) {
@@ -1569,57 +1661,54 @@ export default function AdminPortal() {
       alert("Vui lòng chọn ngày bắt đầu áp dụng!");
       return;
     }
-    if (wageToDate && wageToDate < wageFromDate) {
+    const effectiveToDate = wageMode === "range" ? (wageToDate || null) : null;
+    if (wageMode === "range" && !effectiveToDate) {
+      alert("Vui lòng chọn ngày kết thúc cho giai đoạn áp dụng!");
+      return;
+    }
+    if (effectiveToDate && effectiveToDate < wageFromDate) {
       alert("Ngày kết thúc không thể nhỏ hơn ngày bắt đầu!");
       return;
     }
 
     const staffObj = staffList.find((u: any) => u.id === wageStaffId);
     const staffName = staffObj ? staffObj.fullName : "";
+    const oldWage = staffObj ? (Number(staffObj.hourlyWage) || 25000) : 25000;
 
-    let updated: any[];
-    if (editingWageId) {
-      updated = staffWagePeriodsList.map((item: any) => {
-        if (item.id === editingWageId) {
-          return {
-            ...item,
-            employeeId: wageStaffId,
-            employeeName: staffName || item.employeeName,
-            hourlyWage: wageNum,
-            fromDate: wageFromDate,
-            toDate: wageToDate || null,
-            note: wageNote.trim()
-          };
-        }
-        return item;
-      });
-    } else {
-      const newEntry = {
-        id: "wp-" + Date.now(),
-        employeeId: wageStaffId,
-        employeeName: staffName,
-        hourlyWage: wageNum,
-        fromDate: wageFromDate,
-        toDate: wageToDate || null,
-        note: wageNote.trim(),
-        createdAt: new Date().toISOString()
-      };
-      updated = [newEntry, ...staffWagePeriodsList];
-    }
+    const updated = buildUpdatedWagePeriods(
+      staffWagePeriodsList,
+      wageStaffId,
+      staffName,
+      oldWage,
+      wageNum,
+      wageFromDate,
+      effectiveToDate,
+      wageNote,
+      editingWageId
+    );
 
     try {
-      const res = await fetch(`${getApiBaseUrl()}/api/attendance/config?locationId=${activeLocation?.id || "govap-branch"}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify([
-          { configKey: "StaffWagePeriods", configValue: JSON.stringify(updated), description: "Lịch sử mức lương theo từng thời kỳ của nhân viên (JSON)" }
-        ])
-      });
-      if (res.ok) {
-        alert(editingWageId ? "Cập nhật thời kỳ lương thành công!" : "Thêm thời kỳ lương thành công!");
+      const ok = await saveWagePeriodsConfig(updated);
+      if (ok) {
+        // Nếu là mốc thay đổi liên tục có hiệu lực từ hôm nay trở về trước, đồng bộ mức lương hiển thị mặc định của nhân viên
+        if (!effectiveToDate && wageFromDate <= getVnTodayStr() && staffObj) {
+          await fetch(`${getApiBaseUrl()}/api/auth/staff/update`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              id: staffObj.id,
+              fullName: staffObj.fullName,
+              phoneNumber: staffObj.phoneNumber || staffObj.phone || "",
+              hourlyWage: wageNum
+            })
+          });
+          fetchStaff();
+        }
+        alert(editingWageId ? "Cập nhật thời kỳ lương thành công!" : "Lưu điều chỉnh lương thành công!");
         setWageStaffId("");
         setWageAmount("");
-        setWageFromDate("");
+        setWageMode("continuous");
+        setWageFromDate(getVnTodayStr());
         setWageToDate("");
         setWageNote("");
         setEditingWageId(null);
@@ -1658,7 +1747,8 @@ export default function AdminPortal() {
     setEditingWageId(item.id);
     setWageStaffId(item.employeeId);
     setWageAmount(String(item.hourlyWage));
-    setWageFromDate(item.fromDate || "");
+    setWageMode(item.toDate ? "range" : "continuous");
+    setWageFromDate(item.fromDate || getVnTodayStr());
     setWageToDate(item.toDate || "");
     setWageNote(item.note || "");
   };
@@ -1667,7 +1757,8 @@ export default function AdminPortal() {
     setEditingWageId(null);
     setWageStaffId("");
     setWageAmount("");
-    setWageFromDate("");
+    setWageMode("continuous");
+    setWageFromDate(getVnTodayStr());
     setWageToDate("");
     setWageNote("");
   };
@@ -1926,6 +2017,11 @@ export default function AdminPortal() {
       alert("Vui lòng nhập đầy đủ thông tin!");
       return;
     }
+    const staffObj = staffList.find((u: any) => u.id === staffId);
+    const oldWage = staffObj ? (Number(staffObj.hourlyWage) || 25000) : 25000;
+    const newWage = Number(editStaffWage);
+    const effectiveDate = editStaffWageEffectiveDate || getVnTodayStr();
+
     try {
       const res = await fetch(`${getApiBaseUrl()}/api/auth/staff/update`, {
         method: "POST",
@@ -1934,12 +2030,27 @@ export default function AdminPortal() {
           id: staffId,
           fullName: editStaffName.trim(),
           phoneNumber: editStaffPhone.trim(),
-          hourlyWage: Number(editStaffWage),
+          hourlyWage: newWage,
           skillIds: selectedEditStaffSkills
         })
       });
       const data = await res.json();
       if (res.ok) {
+        if (!isNaN(newWage) && newWage > 0 && newWage !== oldWage) {
+          const updatedPeriods = buildUpdatedWagePeriods(
+            staffWagePeriodsList,
+            staffId,
+            editStaffName.trim(),
+            oldWage,
+            newWage,
+            effectiveDate,
+            null,
+            "Điều chỉnh lương từ trang Nhân viên"
+          );
+          await saveWagePeriodsConfig(updatedPeriods);
+          fetchHrmConfigs();
+          fetchPayrollData();
+        }
         alert("Cập nhật thông tin nhân viên thành công!");
         setEditingStaffId(null);
         setSelectedEditStaffSkills([]);
@@ -2784,7 +2895,7 @@ export default function AdminPortal() {
                   </div>
 
                   <div 
-                    className="overflow-x-auto w-full overscroll-x-contain transition-all" 
+                    className="overflow-x-auto w-full overscroll-x-contain" 
                     style={{ 
                       WebkitOverflowScrolling: "touch", 
                       touchAction: "pan-x pan-y",
@@ -3109,7 +3220,7 @@ export default function AdminPortal() {
               </div>
 
               <div 
-                className="overflow-x-auto w-full overscroll-x-contain transition-all" 
+                className="overflow-x-auto w-full overscroll-x-contain" 
                 style={{ 
                   WebkitOverflowScrolling: "touch", 
                   touchAction: "pan-x pan-y",
@@ -5295,7 +5406,7 @@ export default function AdminPortal() {
           const flat = matchedHoliday.FlatBonus || 0;
           if (mult > 1.0 || flat > 0) {
             const staff = staffList.find((emp: any) => emp.id === s.userId);
-            const hourlyWage = staff ? staff.hourlyWage : 25000;
+            const hourlyWage = getStaffHourlyWageForDateClient(s.userId, s.date, staff ? staff.hourlyWage : 25000);
 
             const [sh, sm] = s.startTime.split(":").map(Number);
             let [eh, em] = s.endTime.split(":").map(Number);
@@ -6704,10 +6815,43 @@ export default function AdminPortal() {
                     )}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[11px] font-bold text-[#7c4831] uppercase mb-1">
-                        Từ ngày <span className="text-red-500">*</span>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#7c4831] uppercase mb-1.5">
+                      Kiểu áp dụng
+                    </label>
+                    <div className="grid grid-cols-2 gap-1.5 bg-[#FAF9F6] p-1 rounded-xl border border-gray-200">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setWageMode("continuous");
+                          setWageToDate("");
+                        }}
+                        className={`py-1.5 px-2 rounded-lg text-[10px] font-extrabold uppercase tracking-tight transition-all cursor-pointer ${
+                          wageMode === "continuous"
+                            ? "bg-[#7c4831] text-white shadow-xs"
+                            : "text-[#7c4831]/70 hover:bg-white"
+                        }`}
+                      >
+                        Thay đổi 1 lần (Từ ngày...)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setWageMode("range")}
+                        className={`py-1.5 px-2 rounded-lg text-[10px] font-extrabold uppercase tracking-tight transition-all cursor-pointer ${
+                          wageMode === "range"
+                            ? "bg-[#7c4831] text-white shadow-xs"
+                            : "text-[#7c4831]/70 hover:bg-white"
+                        }`}
+                      >
+                        Theo giai đoạn (Từ - Đến)
+                      </button>
+                    </div>
+                  </div>
+
+                  {wageMode === "continuous" ? (
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-bold text-[#7c4831] uppercase">
+                        Áp dụng từ ngày <span className="text-red-500">*</span>
                       </label>
                       <input
                         type="date"
@@ -6716,22 +6860,43 @@ export default function AdminPortal() {
                         required
                         className="w-full bg-[#FAF9F6] border border-gray-200 rounded-xl p-2 text-xs text-[#4B3621] focus:outline-none focus:border-[#7c4831]"
                       />
+                      <div className="p-2 rounded-xl bg-emerald-50/70 border border-emerald-200/70 text-[10px] text-emerald-800 font-semibold leading-relaxed">
+                        💡 Thay thế mức lương cũ và áp dụng liên tục từ ngày này cho tới lần cập nhật tiếp theo (tự động đóng mốc cũ trước đó).
+                      </div>
                     </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-[#7c4831] uppercase mb-1">
-                        Đến ngày <span className="text-gray-400 font-normal">(Tùy chọn)</span>
-                      </label>
-                      <input
-                        type="date"
-                        value={wageToDate}
-                        onChange={(e) => setWageToDate(e.target.value)}
-                        className="w-full bg-[#FAF9F6] border border-gray-200 rounded-xl p-2 text-xs text-[#4B3621] focus:outline-none focus:border-[#7c4831]"
-                      />
+                  ) : (
+                    <div className="space-y-1.5">
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[11px] font-bold text-[#7c4831] uppercase mb-1">
+                            Từ ngày <span className="text-red-500">*</span>
+                          </label>
+                          <input
+                            type="date"
+                            value={wageFromDate}
+                            onChange={(e) => setWageFromDate(e.target.value)}
+                            required
+                            className="w-full bg-[#FAF9F6] border border-gray-200 rounded-xl p-2 text-xs text-[#4B3621] focus:outline-none focus:border-[#7c4831]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-[#7c4831] uppercase mb-1">
+                            Đến ngày <span className="text-red-500">*</span>
+                          </label>
+                          <input
+                            type="date"
+                            value={wageToDate}
+                            onChange={(e) => setWageToDate(e.target.value)}
+                            required
+                            className="w-full bg-[#FAF9F6] border border-gray-200 rounded-xl p-2 text-xs text-[#4B3621] focus:outline-none focus:border-[#7c4831]"
+                          />
+                        </div>
+                      </div>
+                      <p className="text-[10px] text-gray-500 italic">
+                        * Phù hợp cho giai đoạn thử việc hoặc tăng lương tạm thời trong khoảng ngày cố định.
+                      </p>
                     </div>
-                  </div>
-                  <p className="text-[10px] text-gray-400 italic">
-                    * Nếu để trống "Đến ngày", mức lương sẽ áp dụng liên tục từ ngày bắt đầu cho tới khi có mốc mới.
-                  </p>
+                  )}
 
                   <div>
                     <label className="block text-[11px] font-bold text-[#7c4831] uppercase mb-1">
@@ -6739,19 +6904,28 @@ export default function AdminPortal() {
                     </label>
                     <input
                       type="text"
-                      placeholder="VD: Hết thử việc lên chính thức, Tăng lương T10..."
+                      placeholder="VD: Hết thử việc lên chính thức, Tăng lương T11..."
                       value={wageNote}
                       onChange={(e) => setWageNote(e.target.value)}
                       className="w-full bg-[#FAF9F6] border border-gray-200 rounded-xl p-2.5 text-xs text-[#4B3621] focus:outline-none focus:border-[#7c4831]"
                     />
                   </div>
 
-                  <div className="pt-2">
+                  <div className="pt-2 flex gap-2">
+                    {editingWageId && (
+                      <button
+                        type="button"
+                        onClick={handleCancelEditWage}
+                        className="px-3 py-2.5 rounded-xl font-bold text-xs border border-gray-200 text-gray-600 hover:bg-gray-100 cursor-pointer"
+                      >
+                        Hủy
+                      </button>
+                    )}
                     <button
                       type="submit"
-                      className="w-full bg-[#7c4831] text-white py-2.5 rounded-xl font-black uppercase text-xs tracking-wider hover:bg-[#633824] transition-all shadow-sm"
+                      className="flex-1 bg-[#7c4831] text-white py-2.5 rounded-xl font-black uppercase text-xs tracking-wider hover:bg-[#633824] transition-all shadow-sm cursor-pointer"
                     >
-                      {editingWageId ? "Cập nhật thời kỳ lương" : "Lưu thời kỳ lương"}
+                      {editingWageId ? "Cập nhật thời kỳ lương" : "Lưu điều chỉnh lương"}
                     </button>
                   </div>
                 </form>
@@ -6812,8 +6986,10 @@ export default function AdminPortal() {
                               (item.note && item.note.toLowerCase().includes(q))
                             );
                           })
+                          .slice()
+                          .sort((a: any, b: any) => (b.fromDate || "").localeCompare(a.fromDate || ""))
                           .map((item: any) => {
-                            const todayStr = new Date().toISOString().split("T")[0];
+                            const todayStr = getVnTodayStr();
                             const isUpcoming = item.fromDate && item.fromDate > todayStr;
                             const isExpired = item.toDate && item.toDate < todayStr;
                             const isCurrent = !isUpcoming && !isExpired;
@@ -6829,9 +7005,13 @@ export default function AdminPortal() {
                                 <td className="p-3 text-center text-xs">
                                   <span className="font-bold">{item.fromDate}</span>
                                   <span className="text-gray-400 mx-1">→</span>
-                                  <span className={item.toDate ? "font-bold" : "text-gray-400 italic"}>
-                                    {item.toDate || "Vô thời hạn"}
-                                  </span>
+                                  {item.toDate ? (
+                                    <span className="font-bold">{item.toDate}</span>
+                                  ) : (
+                                    <span className="inline-block bg-blue-50 text-blue-700 border border-blue-200 px-1.5 py-0.5 rounded-md text-[10px] font-bold">
+                                      Cho tới lần cập nhật tiếp theo
+                                    </span>
+                                  )}
                                 </td>
                                 <td className="p-3 text-center text-[10px]">
                                   {isCurrent && (
@@ -7752,6 +7932,22 @@ export default function AdminPortal() {
                                   onChange={e => setEditStaffWage(e.target.value)}
                                   className="input w-full text-xs font-semibold py-1 px-2.5 mt-0.5 bg-white"
                                 />
+                                {Number(editStaffWage) !== Number(staff.hourlyWage || 25000) && (
+                                  <div className="mt-1.5 p-2 rounded-xl bg-amber-50/80 border border-amber-200/80 space-y-1">
+                                    <label className="text-[9px] font-black uppercase text-amber-900 block">
+                                      Áp dụng mức lương mới từ ngày:
+                                    </label>
+                                    <input
+                                      type="date"
+                                      value={editStaffWageEffectiveDate}
+                                      onChange={e => setEditStaffWageEffectiveDate(e.target.value)}
+                                      className="input w-full text-[11px] font-bold py-1 px-2 bg-white border-amber-200"
+                                    />
+                                    <p className="text-[9px] text-amber-800 leading-snug">
+                                      * Các ca trước ngày này vẫn giữ lương cũ ({(staff.hourlyWage || 25000).toLocaleString("vi-VN")}đ/h); từ ngày này áp dụng mức mới cho tới lần cập nhật tiếp theo.
+                                    </p>
+                                  </div>
+                                )}
                               </div>
                               <div>
                                 <label className="text-[9px] font-black uppercase text-[#7c4831] block">Kỹ năng làm việc</label>
@@ -7853,6 +8049,7 @@ export default function AdminPortal() {
                                 setEditStaffName(staff.fullName || "");
                                 setEditStaffPhone(staff.phoneNumber || staff.phone || "");
                                 setEditStaffWage(String(staff.hourlyWage || 25000));
+                                setEditStaffWageEffectiveDate(getVnTodayStr());
                                 setSelectedEditStaffSkills(staff.skills ? staff.skills.map((sk: any) => sk.id) : []);
                               }}
                               className="btn btn-ghost py-1 px-2 text-[10px] font-bold border border-gray-250 hover:bg-gray-100 cursor-pointer"
@@ -8170,7 +8367,7 @@ export default function AdminPortal() {
                 if (mult <= 1.0 && flat === 0) return null;
 
                 const staff = staffList.find((emp: any) => emp.id === s.userId);
-                const hourlyWage = staff ? staff.hourlyWage : 25000;
+                const hourlyWage = getStaffHourlyWageForDateClient(s.userId, s.date, staff ? staff.hourlyWage : 25000);
 
                 const [sh, sm] = s.startTime.split(":").map(Number);
                 let [eh, em] = s.endTime.split(":").map(Number);

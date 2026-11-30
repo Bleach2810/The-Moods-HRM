@@ -14,6 +14,7 @@ export default function PullToRefresh({ onRefresh, children }: PullToRefreshProp
   const containerRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const isPullingRef = useRef(false);
+  const pullOffsetRef = useRef(0);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -26,9 +27,11 @@ export default function PullToRefresh({ onRefresh, children }: PullToRefreshProp
     const handleTouchStart = (e: TouchEvent) => {
       if (isRefreshing) return;
 
-      // Ignore pull-to-refresh if touch started on or inside a <header> element
+      // Ignore pull-to-refresh if touch started on <header> or inside a horizontal scroll container
       const target = e.target as HTMLElement | null;
-      if (target && target.closest("header")) {
+      if (target && (target.closest("header") || target.closest(".overflow-x-auto"))) {
+        isPullingRef.current = false;
+        touchStartRef.current = null;
         return;
       }
 
@@ -50,21 +53,30 @@ export default function PullToRefresh({ onRefresh, children }: PullToRefreshProp
       const diffY = currentY - touchStartRef.current.y;
       const diffX = currentX - touchStartRef.current.x;
 
-      // Only pull if pulling downwards and not scrolling horizontally
-      if (diffY > 0 && Math.abs(diffY) > Math.abs(diffX)) {
+      // Ignore small jitter or horizontal gestures so horizontal/normal scrolling is never blocked
+      if (Math.abs(diffX) > Math.abs(diffY) || diffY <= 0) {
+        isPullingRef.current = false;
+        if (pullOffsetRef.current !== 0) {
+          pullOffsetRef.current = 0;
+          setPullOffset(0);
+        }
+        return;
+      }
+
+      // Require a clear downward pull (> 12px and strongly vertical) before engaging pull-to-refresh
+      if (diffY > 12 && Math.abs(diffY) > Math.abs(diffX) * 1.5) {
         if (scrollParent.scrollTop <= 0) {
           // Prevent native overscroll / elastic banding to let custom loader render cleanly
           if (e.cancelable) {
             e.preventDefault();
           }
           // Logarithmic resistance
-          const offset = Math.min(80, diffY * 0.45);
+          const offset = Math.min(80, (diffY - 12) * 0.45);
+          pullOffsetRef.current = offset;
           setPullOffset(offset);
         } else {
           isPullingRef.current = false;
         }
-      } else {
-        isPullingRef.current = false;
       }
     };
 
@@ -73,8 +85,9 @@ export default function PullToRefresh({ onRefresh, children }: PullToRefreshProp
       isPullingRef.current = false;
       touchStartRef.current = null;
 
-      if (pullOffset >= 50) {
+      if (pullOffsetRef.current >= 50) {
         setIsRefreshing(true);
+        pullOffsetRef.current = 50;
         setPullOffset(50);
 
         // Spin loader for 600ms before reloading or running the callback
@@ -89,10 +102,12 @@ export default function PullToRefresh({ onRefresh, children }: PullToRefreshProp
             console.error(err);
           } finally {
             setIsRefreshing(false);
+            pullOffsetRef.current = 0;
             setPullOffset(0);
           }
         }, 600);
       } else {
+        pullOffsetRef.current = 0;
         setPullOffset(0);
       }
     };
@@ -106,7 +121,7 @@ export default function PullToRefresh({ onRefresh, children }: PullToRefreshProp
       scrollParent.removeEventListener("touchmove", handleTouchMove as any);
       scrollParent.removeEventListener("touchend", handleTouchEnd as any);
     };
-  }, [pullOffset, isRefreshing, onRefresh]);
+  }, [isRefreshing, onRefresh]);
 
   const rotation = Math.min(360, (pullOffset / 50) * 360);
 
