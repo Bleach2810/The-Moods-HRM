@@ -8706,6 +8706,14 @@ export default function AdminPortal() {
                   <div className="bg-white p-2.5 rounded-2xl border border-blue-100 shadow-sm">
                     <span className="text-[10px] uppercase font-bold text-gray-400 block">Lương cơ bản</span>
                     <span className="text-base font-black text-emerald-700">{selectedShiftDetailsStaff.baseSalary?.toLocaleString("vi-VN")}đ</span>
+                    {(() => {
+                      const totalHolExtra = (selectedShiftDetailsStaff.details || []).reduce((sum: number, d: any) => sum + (d.holidayExtraPay || 0), 0);
+                      return totalHolExtra > 0 ? (
+                        <span className="text-[9.5px] font-bold text-rose-600 block mt-0.5">
+                          + {totalHolExtra.toLocaleString("vi-VN")}đ lễ (ở cột Thưởng)
+                        </span>
+                      ) : null;
+                    })()}
                   </div>
                 </div>
 
@@ -8732,8 +8740,17 @@ export default function AdminPortal() {
                           const checkInTimeOnly = d.checkIn ? (d.checkIn.includes(" ") ? d.checkIn.split(" ")[1] : d.checkIn) : "--:--";
                           const checkOutTimeOnly = d.checkOut ? (d.checkOut.includes(" ") ? d.checkOut.split(" ")[1] : d.checkOut) : "--:--";
                           return (
-                            <tr key={d.attId || idx} className="hover:bg-blue-50/20 transition-colors">
-                              <td className="px-4 py-3 font-mono font-bold">{d.date}</td>
+                            <tr key={d.attId || idx} className={`hover:bg-blue-50/20 transition-colors ${d.isHoliday ? "bg-rose-50/30" : ""}`}>
+                              <td className="px-4 py-3 font-mono font-bold">
+                                <div className="flex items-center gap-1.5">
+                                  <span>{d.date}</span>
+                                  {d.isHoliday && (
+                                    <span className="text-[9px] bg-rose-100 text-rose-800 border border-rose-200 px-1.5 py-0.5 rounded font-black" title={d.holidayName || "Ngày lễ"}>
+                                      🎉 Lễ ×{d.holidayMultiplier || 2}
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
                               <td className="px-4 py-3 font-mono text-gray-600">
                                 {d.isExtension ? (
                                   <span className="pill pill-purple text-[10px]">Kéo ca</span>
@@ -8754,7 +8771,12 @@ export default function AdminPortal() {
                                 {d.hourlyWage?.toLocaleString("vi-VN")}đ
                               </td>
                               <td className="px-4 py-3 text-right font-black text-emerald-700">
-                                {d.basePay?.toLocaleString("vi-VN")}đ
+                                <div>{((d.basePay || 0) + (d.holidayExtraPay || 0)).toLocaleString("vi-VN")}đ</div>
+                                {d.isHoliday && (d.holidayExtraPay || 0) > 0 && (
+                                  <div className="text-[9px] font-bold text-rose-600">
+                                    ({d.basePay?.toLocaleString("vi-VN")}đ × {d.holidayMultiplier || 2}{d.holidayFlatBonus > 0 ? ` + ${d.holidayFlatBonus.toLocaleString("vi-VN")}đ` : ""})
+                                  </div>
+                                )}
                               </td>
                               <td className="px-4 py-3 text-center">
                                 <div className="flex items-center justify-center gap-1">

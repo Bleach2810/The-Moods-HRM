@@ -1151,7 +1151,7 @@ namespace TheMoods.Api.Controllers
                 {
                     try
                     {
-                        var detailedList = JsonSerializer.Deserialize<List<HolidayDetail>>(holidaysDetailedStr);
+                        var detailedList = JsonSerializer.Deserialize<List<HolidayDetail>>(holidaysDetailedStr, _jsonCaseInsensitive);
                         if (detailedList != null)
                         {
                             foreach (var h in detailedList)
@@ -1523,6 +1523,16 @@ namespace TheMoods.Api.Controllers
                         var attNightPay = (decimal)hrs * shiftNightAllowance;
                         var attShiftAllowance = attSecPay + attNightPay;
 
+                        var attDateStrDet = a.CheckInTime.ToString("yyyy-MM-dd");
+                        var schedDateStrDet = hasSched ? a.Schedule!.Date.ToString("yyyy-MM-dd") : attDateStrDet;
+                        HolidayDetail? detHoliday = null;
+                        if (holidayMap.ContainsKey(attDateStrDet)) detHoliday = holidayMap[attDateStrDet];
+                        else if (holidayMap.ContainsKey(schedDateStrDet)) detHoliday = holidayMap[schedDateStrDet];
+
+                        double holMult = detHoliday != null && detHoliday.Multiplier > 0 ? detHoliday.Multiplier : 1.0;
+                        decimal holFlat = detHoliday != null ? detHoliday.FlatBonus : 0;
+                        decimal attHolidayExtra = detHoliday != null ? (attBasePay * (decimal)(holMult - 1.0) + holFlat) : 0;
+
                         detailsList.Add(new {
                             attId = a.Id,
                             date = baseDate.ToString("yyyy-MM-dd"),
@@ -1542,13 +1552,18 @@ namespace TheMoods.Api.Controllers
                             nightAllowancePerHour = shiftNightAllowance,
                             nightPay = Math.Round(attNightPay),
                             shiftAllowance = Math.Round(attShiftAllowance),
+                            isHoliday = detHoliday != null,
+                            holidayName = detHoliday?.Note ?? "",
+                            holidayMultiplier = holMult,
+                            holidayFlatBonus = Math.Round(holFlat),
+                            holidayExtraPay = Math.Round(attHolidayExtra),
                             basePay = Math.Round(attBasePay),
-                            totalShiftPay = Math.Round(attBasePay + attShiftAllowance)
+                            totalShiftPay = Math.Round(attBasePay + attHolidayExtra + attShiftAllowance)
                         });
                     }
 
                     // Lấy mức lương hiện tại (hoặc ngày gần nhất) để hiển thị ở cột Lương/giờ
-                    decimal currentDisplayWage = GetStaffHourlyWageForDate(user.Id, DateTime.UtcNow.Date, staffWagePeriods, defaultHourlyWage);
+                    decimal currentDisplayWage = GetStaffHourlyWageForDate(user.Id, DateTime.UtcNow.AddHours(7).Date, staffWagePeriods, defaultHourlyWage);
 
                     payrolls.Add(new
                     {
@@ -1644,7 +1659,7 @@ namespace TheMoods.Api.Controllers
                 {
                     try
                     {
-                        var detailedList = JsonSerializer.Deserialize<List<HolidayDetail>>(holidaysDetailedStr);
+                        var detailedList = JsonSerializer.Deserialize<List<HolidayDetail>>(holidaysDetailedStr, _jsonCaseInsensitive);
                         if (detailedList != null)
                         {
                             foreach (var h in detailedList)
@@ -3048,7 +3063,7 @@ namespace TheMoods.Api.Controllers
             {
                 try
                 {
-                    var detailedList = JsonSerializer.Deserialize<List<HolidayDetail>>(holidaysDetailedStr);
+                    var detailedList = JsonSerializer.Deserialize<List<HolidayDetail>>(holidaysDetailedStr, _jsonCaseInsensitive);
                     if (detailedList != null)
                     {
                         foreach (var h in detailedList)
