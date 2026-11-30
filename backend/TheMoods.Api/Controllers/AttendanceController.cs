@@ -903,16 +903,17 @@ namespace TheMoods.Api.Controllers
 
             var localToday = DateTime.UtcNow.AddHours(7).Date; // Giờ VN hôm nay
             var localYesterday = localToday.AddDays(-1);
+            var localTomorrow = localToday.AddDays(1);
 
             var user = await _context.Users.FindAsync(dto.UserId);
             var userPhone = user?.PhoneNumber;
 
-            // Tìm các ca trực hôm qua và hôm nay của nhân viên chưa được chấm công (hỗ trợ cả tìm theo SĐT nếu UserId bị lệch)
+            // Tìm các ca trực hôm qua, hôm nay và ngày mai (hỗ trợ ca đêm 00:00 chấm công sớm trước 12h đêm)
             var schedules = await _context.OfficialSchedules
                 .Include(s => s.Attendances)
                 .Include(s => s.User)
                 .Where(s => (s.UserId == dto.UserId || (!string.IsNullOrEmpty(userPhone) && s.User != null && s.User.PhoneNumber == userPhone))
-                    && (s.Date == localToday || s.Date == localYesterday)
+                    && (s.Date == localToday || s.Date == localYesterday || s.Date == localTomorrow)
                     && (s.LocationId == dto.LocationId || string.IsNullOrEmpty(dto.LocationId)))
                 .ToListAsync();
 

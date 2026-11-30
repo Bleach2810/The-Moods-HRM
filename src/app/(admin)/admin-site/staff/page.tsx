@@ -1194,15 +1194,33 @@ export default function StaffPortal() {
     const dd = String(now.getDate()).padStart(2, '0');
     const todayDateStr = `${yyyy}-${mm}-${dd}`;
 
-    const shiftsToday = (officialSchedulesList || []).filter(
-      (s: any) => isMyShift(s) && s.date === todayDateStr
-    );
+    const nowMs = now.getTime();
+    const formatDateLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const yesterdayDateStr = formatDateLocal(new Date(nowMs - 86400000));
+    const tomorrowDateStr = formatDateLocal(new Date(nowMs + 86400000));
+    const getShiftBoundsMs = (shObj: any) => {
+      const [sh, sm] = (shObj.startTime || "00:00").split(":").map(Number);
+      const [eh, em] = (shObj.endTime || "00:00").split(":").map(Number);
+      const base = new Date(`${shObj.date}T00:00:00`).getTime();
+      const startMs = base + (sh * 60 + sm) * 60000;
+      let endMs = base + (eh * 60 + em) * 60000;
+      if (endMs <= startMs) endMs += 86400000;
+      return { startMs, endMs };
+    };
+    const shiftsToday = (officialSchedulesList || []).filter((s: any) => {
+      if (!isMyShift(s)) return false;
+      if (s.date === todayDateStr) return true;
+      const { startMs, endMs } = getShiftBoundsMs(s);
+      if (s.date === tomorrowDateStr && nowMs >= startMs - 120 * 60000 && nowMs <= endMs) return true;
+      if (s.date === yesterdayDateStr && nowMs <= endMs && !s.clockedOut) return true;
+      return false;
+    });
 
     const currentHourFloat = now.getHours() + now.getMinutes() / 60;
 
-    // Sắp xếp các ca hôm nay theo thời gian bắt đầu
+    // Sắp xếp các ca theo thời gian bắt đầu thực tế
     const sortedShiftsToday = [...shiftsToday].sort(
-      (a: any, b: any) => parseTimeToFloat(a.startTime) - parseTimeToFloat(b.startTime)
+      (a: any, b: any) => getShiftBoundsMs(a).startMs - getShiftBoundsMs(b).startMs
     );
 
     // Xác định ca trực mục tiêu (Current Target Shift)
@@ -1213,10 +1231,8 @@ export default function StaffPortal() {
       }
       // Ưu tiên ca đang trong khung giờ trực [start - 30m, end]
       const inWindow = sortedShiftsToday.find(s => {
-        const sStart = parseTimeToFloat(s.startTime);
-        let sEnd = parseTimeToFloat(s.endTime);
-        if (sEnd < sStart) sEnd += 24;
-        return currentHourFloat >= (sStart - 0.5) && currentHourFloat <= sEnd;
+        const { startMs, endMs } = getShiftBoundsMs(s);
+        return nowMs >= (startMs - 30 * 60000) && nowMs <= endMs;
       });
       if (inWindow) return inWindow;
 
@@ -1228,12 +1244,10 @@ export default function StaffPortal() {
     })();
 
     const activeShiftNow = currentShift;
-    const shiftStartFloat = currentShift ? parseTimeToFloat(currentShift.startTime) : -1;
-    let shiftEndFloat = currentShift ? parseTimeToFloat(currentShift.endTime) : -1;
-    if (shiftEndFloat < shiftStartFloat) shiftEndFloat += 24;
+    const currentBounds = currentShift ? getShiftBoundsMs(currentShift) : null;
 
-    const isShiftWindowOpen = currentShift && currentHourFloat >= (shiftStartFloat - 0.5);
-    const isShiftWindowClosed = currentShift && currentHourFloat > shiftEndFloat;
+    const isShiftWindowOpen = currentShift && currentBounds ? nowMs >= (currentBounds.startMs - 30 * 60000) : false;
+    const isShiftWindowClosed = currentShift && currentBounds ? nowMs > currentBounds.endMs : false;
 
     const isThisShiftClockedIn = !!(currentShift?.clockedIn || currentShift?.checkInTime);
     const isThisShiftClockedOut = !!(currentShift?.clockedOut || currentShift?.checkOutTime);
