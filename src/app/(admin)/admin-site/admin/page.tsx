@@ -2969,14 +2969,16 @@ export default function AdminPortal() {
                   </div>
 
                   <div 
-                    className="overflow-x-auto w-full overscroll-x-contain" 
+                    className="overflow-x-auto w-full" 
                     style={{ 
                       WebkitOverflowScrolling: "touch", 
-                      touchAction: "pan-x pan-y",
-                      zoom: `${scheduleZoom}%` 
+                      touchAction: "pan-x pan-y"
                     }}
                   >
-                    <table className="w-full min-w-[880px] sm:min-w-[1000px] text-center border-collapse">
+                    <table
+                      className="w-full min-w-[880px] sm:min-w-[1000px] text-center border-collapse"
+                      style={scheduleZoom !== 100 ? { zoom: `${scheduleZoom}%` } : undefined}
+                    >
                     <thead>
                       <tr className="bg-stone-50 border-b border-gray-150 text-[#7c4831] text-[10px] font-black uppercase tracking-wider">
                         <th className="p-1.5 sm:p-3 text-left w-[85px] min-w-[85px] sm:w-[120px] sm:min-w-[120px] whitespace-nowrap text-[9px] sm:text-[10px]">Buổi ca</th>
@@ -3294,14 +3296,16 @@ export default function AdminPortal() {
               </div>
 
               <div 
-                className="overflow-x-auto w-full overscroll-x-contain" 
+                className="overflow-x-auto w-full" 
                 style={{ 
                   WebkitOverflowScrolling: "touch", 
-                  touchAction: "pan-x pan-y",
-                  zoom: `${scheduleZoom}%` 
+                  touchAction: "pan-x pan-y"
                 }}
               >
-                <table className="w-full min-w-[1000px] text-center border-collapse">
+                <table
+                  className="w-full min-w-[1000px] text-center border-collapse"
+                  style={scheduleZoom !== 100 ? { zoom: `${scheduleZoom}%` } : undefined}
+                >
                   <thead>
                     <tr className="bg-[#FAF9F6] border-b border-gray-200 text-[#7c4831] text-[10px] font-black uppercase tracking-wider">
                       <th className="p-3 text-left w-[130px] min-w-[130px] whitespace-nowrap">Nhân viên</th>
@@ -4777,7 +4781,7 @@ export default function AdminPortal() {
             <span className="text-[10px] font-semibold text-gray-500 ">Đơn vị: VNĐ</span>
           </div>
 
-          <div className="overflow-x-auto w-full overscroll-x-contain pb-4" style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-x pan-y" }}>
+          <div className="overflow-x-auto w-full pb-4" style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-x pan-y" }}>
             <table className="w-full min-w-max text-left text-xs border-collapse whitespace-nowrap">
               <thead>
                 <tr className="bg-gray-50 text-[#7c4831] uppercase text-[9px] font-black tracking-wider border-b border-gray-150">
@@ -4903,7 +4907,7 @@ export default function AdminPortal() {
             <span className="text-[10px] font-semibold text-gray-500"></span>
           </div>
 
-          <div className="overflow-x-auto w-full overscroll-x-contain pb-4" style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-x pan-y" }}>
+          <div className="overflow-x-auto w-full pb-4" style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-x pan-y" }}>
             <table className="w-full min-w-max text-left text-xs border-collapse whitespace-nowrap">
               <thead>
                 <tr className="bg-gray-50 text-[#7c4831] uppercase text-[9px] font-black tracking-wider border-b border-gray-150">
@@ -5847,7 +5851,7 @@ export default function AdminPortal() {
                   </div>
                 </div>
 
-                <div className="overflow-x-auto w-full overscroll-x-contain" style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-x pan-y" }}>
+                <div className="overflow-x-auto w-full" style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-x pan-y" }}>
                   <table className="w-full min-w-[800px] text-left text-xs border-collapse whitespace-nowrap">
                     <thead>
                       <tr className="bg-gray-50 text-[#7c4831] uppercase text-[9px] font-black tracking-wider border-b border-gray-150">
@@ -6023,7 +6027,7 @@ export default function AdminPortal() {
                   <span className="text-[10px] font-semibold text-gray-500"></span>
                 </div>
 
-                <div className="overflow-x-auto w-full overscroll-x-contain" style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-x pan-y" }}>
+                <div className="overflow-x-auto w-full" style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-x pan-y" }}>
                   <table className="w-full min-w-[800px] text-left text-xs border-collapse">
                     <thead>
                       <tr className="bg-gray-50 text-[#7c4831] uppercase text-[9px] font-black tracking-wider border-b border-gray-150">
@@ -6300,7 +6304,7 @@ export default function AdminPortal() {
                   <Users size={14} /> Danh sách Thưởng/Phạt
                 </span>
               </div>
-              <div className="overflow-x-auto w-full overscroll-x-contain" style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-x pan-y" }}>
+              <div className="overflow-x-auto w-full" style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-x pan-y" }}>
                 <table className="w-full min-w-[800px] text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-gray-50 text-[#7c4831] uppercase text-[9px] font-black tracking-wider border-b border-gray-150">
@@ -6380,7 +6384,7 @@ export default function AdminPortal() {
                     </button>
                   </div>
 
-                  <div className="overflow-x-auto w-full overscroll-x-contain" style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-x pan-y" }}>
+                  <div className="overflow-x-auto w-full" style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-x pan-y" }}>
                     <table className="w-full min-w-[800px] text-left text-xs border-collapse">
                       <thead>
                         <tr className="bg-gray-50 text-[#7c4831] uppercase text-[9px] font-black tracking-wider border-b border-gray-150">
@@ -6732,7 +6736,7 @@ export default function AdminPortal() {
                   <Calendar size={14} /> Danh sách ngày nghỉ lễ chi tiết ({detailedHolidaysList.length})
                 </span>
               </div>
-              <div className="overflow-x-auto w-full overscroll-x-contain" style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-x pan-y" }}>
+              <div className="overflow-x-auto w-full" style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-x pan-y" }}>
                 <table className="w-full min-w-[800px] text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-gray-50 text-[#7c4831] uppercase text-[9px] font-black tracking-wider border-b border-gray-150">
@@ -7022,7 +7026,7 @@ export default function AdminPortal() {
                   </div>
                 </div>
 
-                <div className="overflow-x-auto w-full overscroll-x-contain flex-1" style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-x pan-y" }}>
+                <div className="overflow-x-auto w-full flex-1" style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-x pan-y" }}>
                   <table className="w-full min-w-[700px] text-left text-xs border-collapse">
                     <thead>
                       <tr className="bg-gray-50 text-[#7c4831] uppercase text-[9px] font-black tracking-wider border-b border-gray-150">
@@ -8360,7 +8364,7 @@ export default function AdminPortal() {
       </aside>
 
       {/* Content */}
-      <main className="flex-grow flex flex-col min-h-screen overflow-y-auto overscroll-y-contain max-h-screen relative z-10 w-full">
+      <main className="flex-grow flex flex-col min-w-0 min-h-screen overflow-x-hidden overflow-y-auto overscroll-y-contain max-h-screen relative z-10 w-full">
         {/* Mobile Top Header */}
         <header className="flex items-center justify-between px-4 py-3 bg-[#FFFFFF] border-b border-gray-150/70 lg:hidden shrink-0 shadow-xs sticky top-0 z-40">
           <div className="flex items-center gap-1.5">

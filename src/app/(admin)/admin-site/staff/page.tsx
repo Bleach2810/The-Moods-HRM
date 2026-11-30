@@ -1882,7 +1882,7 @@ export default function StaffPortal() {
                 </div>
               </div>
 
-              <div className="overflow-x-auto w-full overscroll-x-contain" style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-x pan-y" }}>
+              <div className="overflow-x-auto w-full" style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-x pan-y" }}>
                 <table className="w-full min-w-[750px] text-center border-collapse">
                   <thead>
                     <tr className="bg-stone-50 border-b border-gray-150 text-[#7c4831] text-[10px] font-black uppercase tracking-wider">
@@ -2010,7 +2010,7 @@ export default function StaffPortal() {
             </div>
 
             <div className="card p-0 overflow-hidden border border-gray-150 shadow-sm bg-white rounded-3xl">
-          <div className="overflow-x-auto overscroll-x-contain" style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-x pan-y" }}>
+          <div className="overflow-x-auto" style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-x pan-y" }}>
             <table className="w-full border-collapse text-left min-w-[700px]">
               <thead>
                 <tr className="border-b border-gray-150 bg-[#FAF9F6] text-center text-[10px] font-black uppercase text-gray-500 tracking-wider">
@@ -3697,7 +3697,7 @@ export default function StaffPortal() {
           </div>
         )}
 
-        <main className="flex-grow p-4 overflow-y-auto relative">
+        <main className="flex-grow min-w-0 p-4 overflow-x-hidden overflow-y-auto overscroll-y-contain relative">
           <PullToRefresh>
             {Content()}
           </PullToRefresh>
