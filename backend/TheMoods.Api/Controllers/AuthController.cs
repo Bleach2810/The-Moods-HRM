@@ -171,10 +171,20 @@ namespace TheMoods.Api.Controllers
             }
             else
             {
-                user = await _context.Users
-                    .Include(u => u.UserLocations)
-                        .ThenInclude(ul => ul.Location)
-                    .FirstOrDefaultAsync(u => (u.PhoneNumber == dto.Identifier || u.FullName.ToLower() == val) && (u.RoleId == 1 || u.RoleId == 2) && !u.IsDeleted);
+                if (!string.IsNullOrWhiteSpace(dto.LocationId))
+                {
+                    user = await _context.Users
+                        .Include(u => u.UserLocations)
+                            .ThenInclude(ul => ul.Location)
+                        .FirstOrDefaultAsync(u => (u.PhoneNumber == dto.Identifier || u.FullName.ToLower() == val) && (u.RoleId == 1 || u.RoleId == 2) && !u.IsDeleted && u.UserLocations.Any(ul => ul.LocationId == dto.LocationId && ul.IsActive));
+                }
+                if (user == null)
+                {
+                    user = await _context.Users
+                        .Include(u => u.UserLocations)
+                            .ThenInclude(ul => ul.Location)
+                        .FirstOrDefaultAsync(u => (u.PhoneNumber == dto.Identifier || u.FullName.ToLower() == val) && (u.RoleId == 1 || u.RoleId == 2) && !u.IsDeleted);
+                }
             }
 
             if (user == null || (user.RoleId != 1 && user.RoleId != 2))
@@ -182,14 +192,18 @@ namespace TheMoods.Api.Controllers
                 return BadRequest(new { message = "Tài khoản quản trị không tồn tại hoặc sai thông tin đăng nhập!" });
             }
 
-            var activeUserLoc = user.UserLocations?.FirstOrDefault(ul => ul.IsActive);
+            var activeUserLoc = (!string.IsNullOrWhiteSpace(dto.LocationId)
+                ? user.UserLocations?.FirstOrDefault(ul => ul.LocationId == dto.LocationId && ul.IsActive)
+                : null) ?? user.UserLocations?.FirstOrDefault(ul => ul.IsActive);
             var adminLocationId = activeUserLoc?.LocationId ?? "";
             var adminLocationName = activeUserLoc?.Location?.Name ?? "";
 
             // Kiểm tra phân quyền chi nhánh đối với Admin (RoleId == 2)
             if (user.RoleId == 2)
             {
-                if (!string.IsNullOrWhiteSpace(dto.LocationId) && !string.IsNullOrWhiteSpace(adminLocationId) && dto.LocationId != adminLocationId)
+                bool hasAccess = string.IsNullOrWhiteSpace(dto.LocationId) ||
+                    (user.UserLocations != null && user.UserLocations.Any(ul => ul.IsActive && ul.LocationId == dto.LocationId));
+                if (!hasAccess && !string.IsNullOrWhiteSpace(adminLocationId))
                 {
                     return BadRequest(new { message = $"Tài khoản quản trị này chỉ có quyền truy cập chi nhánh '{adminLocationName}', không có quyền truy cập chi nhánh đã chọn!" });
                 }
@@ -209,6 +223,48 @@ namespace TheMoods.Api.Controllers
                     LocationName = adminLocationName
                 }
             });
+        }
+
+        // 3b. Lấy danh sách các chi nhánh mà Admin được phân quyền quản lý
+        [HttpGet("admin/my-locations")]
+        public async Task<IActionResult> GetAdminLocations([FromQuery] string? userId = null, [FromQuery] string? phone = null)
+        {
+            if (string.IsNullOrWhiteSpace(userId) && string.IsNullOrWhiteSpace(phone))
+            {
+                return Ok(new List<object>());
+            }
+
+            var cleanPhone = phone?.Trim();
+            var matchingUsers = await _context.Users
+                .Include(u => u.UserLocations)
+                    .ThenInclude(ul => ul.Location)
+                .Where(u => !u.IsDeleted &&
+                            (u.RoleId == 1 || u.RoleId == 2) &&
+                            ((!string.IsNullOrEmpty(userId) && u.Id == userId) ||
+                             (!string.IsNullOrEmpty(cleanPhone) && u.PhoneNumber == cleanPhone)))
+                .ToListAsync();
+
+            var branchMap = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+            foreach (var u in matchingUsers)
+            {
+                if (u.UserLocations == null) continue;
+                foreach (var ul in u.UserLocations.Where(x => x.IsActive && x.Location != null))
+                {
+                    if (!branchMap.ContainsKey(ul.LocationId))
+                    {
+                        branchMap[ul.LocationId] = new
+                        {
+                            userId = u.Id,
+                            locationId = ul.LocationId,
+                            locationName = ul.Location!.Name,
+                            brandId = ul.Location.TenantId,
+                            roleId = u.RoleId
+                        };
+                    }
+                }
+            }
+
+            return Ok(branchMap.Values.ToList());
         }
 
         // =====================================================================

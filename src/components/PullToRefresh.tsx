@@ -66,11 +66,7 @@ export default function PullToRefresh({ onRefresh, children }: PullToRefreshProp
       // Require a clear downward pull (> 12px and strongly vertical) before engaging pull-to-refresh
       if (diffY > 12 && Math.abs(diffY) > Math.abs(diffX) * 1.5) {
         if (scrollParent.scrollTop <= 0) {
-          // Prevent native overscroll / elastic banding to let custom loader render cleanly
-          if (e.cancelable) {
-            e.preventDefault();
-          }
-          // Logarithmic resistance
+          // Logarithmic resistance (no e.preventDefault() so native compositor scroll is never blocked)
           const offset = Math.min(80, (diffY - 12) * 0.45);
           pullOffsetRef.current = offset;
           setPullOffset(offset);
@@ -113,7 +109,7 @@ export default function PullToRefresh({ onRefresh, children }: PullToRefreshProp
     };
 
     scrollParent.addEventListener("touchstart", handleTouchStart as any, { passive: true });
-    scrollParent.addEventListener("touchmove", handleTouchMove as any, { passive: false });
+    scrollParent.addEventListener("touchmove", handleTouchMove as any, { passive: true });
     scrollParent.addEventListener("touchend", handleTouchEnd as any, { passive: true });
 
     return () => {

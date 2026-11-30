@@ -49,6 +49,16 @@ body {
   overflow-x: hidden;
 }
 
+@media (max-width: 1024px) {
+  body {
+    background-attachment: scroll;
+  }
+}
+
+.overflow-x-auto {
+  -webkit-overflow-scrolling: touch;
+}
+
 /* ===== FONT SIZE STANDARDS (Chuẩn Kích Thước Chữ) ===== */
 h1, .text-h1, .text-page-title {
   font-size: clamp(20px, 4vw, 28px); /* Tiêu đề lớn: 20 - 28px */

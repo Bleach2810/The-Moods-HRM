@@ -3,7 +3,7 @@
 import React, { useState, useRef } from "react";
 import { toPng } from "html-to-image";
 import { useApp } from "@/context/AppContext";
-import { LayoutDashboard, Megaphone, Calendar, FileCheck, Settings, Users, ImagePlus, PlusCircle, MessageSquare, ArrowLeft, Menu, X, ChevronRight, TrendingUp, MapPin, UserCheck, Clock, Gift, Plus, CheckCircle, XCircle, Search, Edit3, Coffee, Send, Bell, ScanLine, AlertTriangle, RefreshCw, LogOut, Lock, DollarSign, Award, Trash2, FileText, ZoomIn, ZoomOut, Camera, Maximize2, Minimize2, Download, Copy, Check, FileSpreadsheet } from "lucide-react";
+import { LayoutDashboard, Megaphone, Calendar, FileCheck, Settings, Users, ImagePlus, PlusCircle, MessageSquare, ArrowLeft, ArrowLeftRight, Menu, X, ChevronRight, TrendingUp, MapPin, UserCheck, Clock, Gift, Plus, CheckCircle, XCircle, Search, Edit3, Coffee, Send, Bell, ScanLine, AlertTriangle, RefreshCw, LogOut, Lock, DollarSign, Award, Trash2, FileText, ZoomIn, ZoomOut, Camera, Maximize2, Minimize2, Download, Copy, Check, FileSpreadsheet } from "lucide-react";
 import Link from "next/link";
 import PullToRefresh from "@/components/PullToRefresh";
 import ModalPortal from "@/components/ModalPortal";
@@ -515,7 +515,70 @@ export default function AdminPortal() {
   const [manualSubmitting, setManualSubmitting] = useState(false);
   const [manualLogMode, setManualLogMode] = useState<"schedule" | "attendance">("schedule");
 
-  // Khóa phân quyền: Admin (RoleId == 2) được tạo trong chi nhánh nào chỉ được xem đúng chi nhánh đấy
+  const [adminAllowedLocations, setAdminAllowedLocations] = useState<Array<{ userId: string; locationId: string; locationName: string; brandId: string; roleId: number }>>([]);
+  const [showBranchSwitcher, setShowBranchSwitcher] = useState(false);
+
+  // Tải danh sách chi nhánh mà tài khoản Admin được phân quyền quản lý
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    let uid = activeStaff?.id || "";
+    let phone = activeStaff?.phone || activeStaff?.phoneNumber || "";
+    try {
+      const storedStaff = JSON.parse(localStorage.getItem("moods_active_staff") || "{}");
+      const storedAuth = JSON.parse(localStorage.getItem("moods_auth_user") || "{}");
+      if (!uid) uid = storedStaff.id || storedAuth.id || storedAuth.Id || "";
+      if (!phone) phone = storedStaff.phone || storedStaff.phoneNumber || storedAuth.phoneNumber || storedAuth.PhoneNumber || "";
+    } catch {}
+
+    if (!uid && !phone) return;
+
+    fetch(`${getApiBaseUrl()}/api/auth/admin/my-locations?userId=${encodeURIComponent(uid)}&phone=${encodeURIComponent(phone)}`)
+      .then(res => (res.ok ? res.json() : []))
+      .then(data => {
+        if (Array.isArray(data)) {
+          setAdminAllowedLocations(data);
+        }
+      })
+      .catch(() => {});
+  }, [activeStaff?.id, activeStaff?.phone, activeStaff?.phoneNumber]);
+
+  const handleSwitchAdminBranch = (targetLocId: string) => {
+    const target = adminAllowedLocations.find(l => l.locationId === targetLocId);
+    if (!target) return;
+
+    try {
+      const storedStaff = JSON.parse(localStorage.getItem("moods_active_staff") || "{}");
+      if (storedStaff && (storedStaff.id || storedStaff.phoneNumber)) {
+        localStorage.setItem("moods_active_staff", JSON.stringify({
+          ...storedStaff,
+          id: target.userId || storedStaff.id,
+          locationId: target.locationId,
+          locationName: target.locationName
+        }));
+      }
+      const storedAuth = JSON.parse(localStorage.getItem("moods_auth_user") || "{}");
+      if (storedAuth && (storedAuth.id || storedAuth.Id || storedAuth.phoneNumber || storedAuth.PhoneNumber)) {
+        localStorage.setItem("moods_auth_user", JSON.stringify({
+          ...storedAuth,
+          id: target.userId || storedAuth.id || storedAuth.Id,
+          Id: target.userId || storedAuth.Id || storedAuth.id,
+          locationId: target.locationId,
+          LocationId: target.locationId,
+          locationName: target.locationName,
+          LocationName: target.locationName
+        }));
+      }
+    } catch {}
+
+    const matchedLoc = locations?.find((l: any) => l.id === target.locationId);
+    const brandId = target.brandId || matchedLoc?.brandId;
+    if (selectBrandAndLocation && brandId) {
+      selectBrandAndLocation(brandId, target.locationId);
+    }
+    setShowBranchSwitcher(false);
+  };
+
+  // Khóa phân quyền: Admin (RoleId == 2) chỉ được phép xem các chi nhánh mình được set làm Admin
   React.useEffect(() => {
     if (typeof window === "undefined") return;
 
@@ -534,16 +597,27 @@ export default function AdminPortal() {
       if (activeStaff.locationId) userLocId = activeStaff.locationId;
     }
 
-    // Nếu là Admin (roleId == 2) và có chi nhánh được phân công
-    if (userRoleId === 2 && userLocId && locations && locations.length > 0) {
-      if (!activeLocation || activeLocation.id !== userLocId) {
-        const matchedLoc = locations.find((l: any) => l.id === userLocId);
-        if (matchedLoc && selectBrandAndLocation) {
-          selectBrandAndLocation(matchedLoc.brandId, matchedLoc.id);
+    // Nếu là Admin (roleId == 2), kiểm tra theo danh sách chi nhánh được cấp quyền
+    if (userRoleId === 2 && locations && locations.length > 0) {
+      if (adminAllowedLocations.length > 0) {
+        const isAllowed = activeLocation && adminAllowedLocations.some(a => a.locationId === activeLocation.id);
+        if (!isAllowed) {
+          const fallbackId = adminAllowedLocations.find(a => a.locationId === userLocId)?.locationId || adminAllowedLocations[0].locationId;
+          const matchedLoc = locations.find((l: any) => l.id === fallbackId);
+          if (matchedLoc && selectBrandAndLocation) {
+            selectBrandAndLocation(matchedLoc.brandId, matchedLoc.id);
+          }
+        }
+      } else if (userLocId) {
+        if (!activeLocation || activeLocation.id !== userLocId) {
+          const matchedLoc = locations.find((l: any) => l.id === userLocId);
+          if (matchedLoc && selectBrandAndLocation) {
+            selectBrandAndLocation(matchedLoc.brandId, matchedLoc.id);
+          }
         }
       }
     }
-  }, [activeStaff?.locationId, activeStaff?.roleId, activeLocation?.id, locations, selectBrandAndLocation]);
+  }, [activeStaff?.locationId, activeStaff?.roleId, activeLocation?.id, locations, selectBrandAndLocation, adminAllowedLocations]);
 
   React.useEffect(() => {
     if (typeof window !== "undefined") {
@@ -8200,6 +8274,46 @@ export default function AdminPortal() {
           </button>
         </div>
 
+        {/* Branch Switcher (only shown if admin is assigned to multiple branches) */}
+        {adminAllowedLocations.length > 1 && (
+          <div className="px-3 pt-3 pb-1 border-b border-gray-100/80">
+            {(sideOpen || (typeof window !== "undefined" && window.innerWidth < 1024) || desktopExpanded) ? (
+              <div className="space-y-1">
+                <span className="text-[9px] font-black uppercase tracking-wider text-gray-400 px-1 flex items-center gap-1">
+                  <MapPin size={10} className="text-[#7c4831]" /> Đổi chi nhánh quản lý
+                </span>
+                <div className="relative">
+                  <select
+                    value={activeLocation?.id || ""}
+                    onChange={(e) => handleSwitchAdminBranch(e.target.value)}
+                    className="w-full bg-[#FAF9F6] hover:bg-[#F4EADF]/60 border border-[#7c4831]/20 rounded-xl px-2.5 py-2 text-[11px] font-extrabold text-[#7c4831] focus:outline-none focus:border-[#7c4831] cursor-pointer pr-7"
+                    title="Chuyển chi nhánh quản lý"
+                  >
+                    {adminAllowedLocations.map((loc) => (
+                      <option key={loc.locationId} value={loc.locationId}>
+                        {loc.locationName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  const idx = adminAllowedLocations.findIndex(l => l.locationId === activeLocation?.id);
+                  const next = adminAllowedLocations[(idx + 1) % adminAllowedLocations.length];
+                  if (next) handleSwitchAdminBranch(next.locationId);
+                }}
+                className="w-full flex items-center justify-center p-2 rounded-xl bg-[#FAF9F6] hover:bg-[#F4EADF] border border-[#7c4831]/20 text-[#7c4831] transition-all cursor-pointer"
+                title={`Chuyển chi nhánh (${activeLocation?.name || ""})`}
+              >
+                <ArrowLeftRight size={15} />
+              </button>
+            )}
+          </div>
+        )}
+
         <nav className="flex-grow py-5 space-y-1 px-3 overflow-y-auto">
           {menuItems.map(({ key, icon: Icon, label }) => (
             <button
@@ -8246,7 +8360,7 @@ export default function AdminPortal() {
       </aside>
 
       {/* Content */}
-      <main className="flex-grow flex flex-col min-h-screen overflow-y-auto max-h-screen relative z-10 w-full">
+      <main className="flex-grow flex flex-col min-h-screen overflow-y-auto overscroll-y-contain max-h-screen relative z-10 w-full">
         {/* Mobile Top Header */}
         <header className="flex items-center justify-between px-4 py-3 bg-[#FFFFFF] border-b border-gray-150/70 lg:hidden shrink-0 shadow-xs sticky top-0 z-40">
           <div className="flex items-center gap-1.5">
@@ -8264,11 +8378,53 @@ export default function AdminPortal() {
               </span>
               <div>
                 <span className="text-xs font-extrabold uppercase tracking-tight text-[#7c4831] block leading-none">Quản trị quán</span>
-                <span className="text-[8px] font-black text-gray-400 uppercase tracking-widest mt-0.5 block leading-none">THE MOODS</span>
+                <span className="text-[8px] font-black text-gray-400 uppercase tracking-widest mt-0.5 block leading-none">
+                  {activeLocation ? (activeLocation.name.split(" - ").pop() || activeLocation.name) : "THE MOODS"}
+                </span>
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5 relative">
+            {adminAllowedLocations.length > 1 && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowBranchSwitcher(!showBranchSwitcher)}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#FAF9F6] border border-[#7c4831]/20 text-[#7c4831] text-[10px] font-extrabold uppercase tracking-tight active:scale-95 transition-all cursor-pointer"
+                  title="Chuyển chi nhánh"
+                >
+                  <ArrowLeftRight size={12} />
+                  <span className="max-w-[75px] truncate">Đổi CN</span>
+                </button>
+                {showBranchSwitcher && (
+                  <div className="absolute right-0 mt-2 w-60 bg-white border border-gray-200 rounded-2xl shadow-xl p-1.5 z-50 anim-fadeUp">
+                    <div className="px-2.5 py-1.5 text-[9px] font-black uppercase tracking-wider text-gray-400 border-b border-gray-100">
+                      Chi nhánh được phân quyền
+                    </div>
+                    <div className="py-1 space-y-0.5 max-h-60 overflow-y-auto">
+                      {adminAllowedLocations.map((loc) => {
+                        const isCurrent = activeLocation?.id === loc.locationId;
+                        return (
+                          <button
+                            key={loc.locationId}
+                            type="button"
+                            onClick={() => handleSwitchAdminBranch(loc.locationId)}
+                            className={`w-full text-left px-2.5 py-2 rounded-xl text-[11px] font-bold flex items-center justify-between transition-all cursor-pointer ${
+                              isCurrent
+                                ? "bg-[#7c4831] text-white"
+                                : "text-[#4B3621] hover:bg-[#FAF9F6]"
+                            }`}
+                          >
+                            <span className="truncate pr-2">{loc.locationName}</span>
+                            {isCurrent && <Check size={13} className="shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
             <button
               onClick={() => setShowNotification(true)}
               className="p-2.5 text-[#7c4831] hover:bg-[#7c4831]/5 rounded-xl transition-all relative"
