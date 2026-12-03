@@ -879,6 +879,10 @@ export default function AdminPortal() {
   });
   const [payrollLoading, setPayrollLoading] = useState(false);
   const [payrollStaffSearch, setPayrollStaffSearch] = useState("");
+  const [payrollSelectedMonth, setPayrollSelectedMonth] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  });
 
   // Dynamic Penalties/Configs
   const [latePenaltyRule, setLatePenaltyRule] = useState("10:-50000,20:-100000,30:-200000");
@@ -1396,10 +1400,12 @@ export default function AdminPortal() {
     }
   };
 
-  const fetchPayrollData = async () => {
+  const fetchPayrollData = async (customFrom?: string, customTo?: string) => {
+    const fromVal = typeof customFrom === "string" ? customFrom : payrollFromDate;
+    const toVal = typeof customTo === "string" ? customTo : payrollToDate;
     setPayrollLoading(true);
     try {
-      const res = await fetch(`${getApiBaseUrl()}/api/attendance/payroll?locationId=${activeLocation?.id || "govap-branch"}&fromDate=${payrollFromDate}&toDate=${payrollToDate}`);
+      const res = await fetch(`${getApiBaseUrl()}/api/attendance/payroll?locationId=${activeLocation?.id || "govap-branch"}&fromDate=${fromVal}&toDate=${toVal}`);
       if (res.ok) {
         const data = await res.json();
         setPayrollList(data);
@@ -1410,6 +1416,36 @@ export default function AdminPortal() {
     } finally {
       setPayrollLoading(false);
     }
+  };
+
+  const recentPayrollMonths = (() => {
+    const list: Array<{ value: string; label: string }> = [];
+    const now = new Date();
+    for (let i = 0; i < 12; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      list.push({
+        value: `${y}-${m}`,
+        label: i === 0 ? `Tháng ${m}/${y} (Tháng này)` : i === 1 ? `Tháng ${m}/${y} (Tháng trước)` : `Tháng ${m}/${y}`
+      });
+    }
+    return list;
+  })();
+
+  const handleSelectPayrollMonth = (monthStr: string) => {
+    setPayrollSelectedMonth(monthStr);
+    if (!monthStr) return;
+    const [yStr, mStr] = monthStr.split("-");
+    const y = parseInt(yStr, 10);
+    const m = parseInt(mStr, 10);
+    if (!y || !m) return;
+    const lastDayNum = new Date(y, m, 0).getDate();
+    const fromStr = `${yStr}-${mStr}-01`;
+    const toStr = `${yStr}-${mStr}-${String(lastDayNum).padStart(2, "0")}`;
+    setPayrollFromDate(fromStr);
+    setPayrollToDate(toStr);
+    fetchPayrollData(fromStr, toStr);
   };
 
   const handleSaveHrmConfigs = async (e: React.FormEvent) => {
@@ -4743,14 +4779,45 @@ export default function AdminPortal() {
 
         {/* Date Selector Form */}
         <div className="card space-y-4">
-          <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#7c4831]">Chọn thời gian</h3>
+          <div className="flex flex-wrap justify-between items-center gap-2">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#7c4831]">Chọn thời gian</h3>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {recentPayrollMonths.slice(0, 2).map((m, idx) => (
+                <button
+                  key={m.value}
+                  type="button"
+                  onClick={() => handleSelectPayrollMonth(m.value)}
+                  className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase border transition-all cursor-pointer ${
+                    payrollSelectedMonth === m.value
+                      ? "bg-[#7c4831] text-white border-[#7c4831]"
+                      : "bg-[#FAF9F6] text-[#7c4831] border-gray-200 hover:bg-[#F4EADF]"
+                  }`}
+                >
+                  {idx === 0 ? "Tháng này" : "Tháng trước"}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="flex flex-wrap gap-4 items-end">
+            <div className="space-y-1">
+              <label className="text-[10px] font-black uppercase text-[#7c4831] tracking-wider block">Chọn nhanh tháng:</label>
+              <select
+                value={payrollSelectedMonth}
+                onChange={e => handleSelectPayrollMonth(e.target.value)}
+                className="input text-xs font-bold w-48 bg-[#FAF9F6] cursor-pointer"
+              >
+                <option value="">-- Tùy chỉnh ngày --</option>
+                {recentPayrollMonths.map(m => (
+                  <option key={m.value} value={m.value}>{m.label}</option>
+                ))}
+              </select>
+            </div>
             <div className="space-y-1">
               <label className="text-[10px] font-black uppercase text-[#7c4831] tracking-wider block">Từ ngày:</label>
               <input
                 type="date"
                 value={payrollFromDate}
-                onChange={e => setPayrollFromDate(e.target.value)}
+                onChange={e => { setPayrollSelectedMonth(""); setPayrollFromDate(e.target.value); }}
                 className="input text-xs font-semibold w-36"
               />
             </div>
@@ -4759,12 +4826,12 @@ export default function AdminPortal() {
               <input
                 type="date"
                 value={payrollToDate}
-                onChange={e => setPayrollToDate(e.target.value)}
+                onChange={e => { setPayrollSelectedMonth(""); setPayrollToDate(e.target.value); }}
                 className="input text-xs font-semibold w-36"
               />
             </div>
             <button
-              onClick={fetchPayrollData}
+              onClick={() => fetchPayrollData()}
               disabled={payrollLoading}
               type="button"
               className="btn btn-primary text-xs py-2 px-4 h-9 flex items-center gap-1.5"
@@ -5649,23 +5716,52 @@ export default function AdminPortal() {
                   <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#7c4831]">
                     Chọn thời gian & Lọc nhân viên
                   </h3>
-                  {payrollStaffSearch && (
-                    <button
-                      type="button"
-                      onClick={() => setPayrollStaffSearch("")}
-                      className="text-[10px] text-rose-600 hover:underline font-bold cursor-pointer"
-                    >
-                      ✕ Bỏ lọc nhân viên
-                    </button>
-                  )}
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {recentPayrollMonths.slice(0, 2).map((m, idx) => (
+                      <button
+                        key={m.value}
+                        type="button"
+                        onClick={() => handleSelectPayrollMonth(m.value)}
+                        className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase border transition-all cursor-pointer ${
+                          payrollSelectedMonth === m.value
+                            ? "bg-[#7c4831] text-white border-[#7c4831]"
+                            : "bg-[#FAF9F6] text-[#7c4831] border-gray-200 hover:bg-[#F4EADF]"
+                        }`}
+                      >
+                        {idx === 0 ? "Tháng này" : "Tháng trước"}
+                      </button>
+                    ))}
+                    {payrollStaffSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setPayrollStaffSearch("")}
+                        className="text-[10px] text-rose-600 hover:underline font-bold cursor-pointer ml-1"
+                      >
+                        ✕ Bỏ lọc nhân viên
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div className="flex flex-wrap gap-4 items-end">
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-black uppercase text-[#7c4831] tracking-wider block">Chọn nhanh tháng:</label>
+                    <select
+                      value={payrollSelectedMonth}
+                      onChange={e => handleSelectPayrollMonth(e.target.value)}
+                      className="input text-xs font-bold w-48 bg-[#FAF9F6] cursor-pointer"
+                    >
+                      <option value="">-- Tùy chỉnh ngày --</option>
+                      {recentPayrollMonths.map(m => (
+                        <option key={m.value} value={m.value}>{m.label}</option>
+                      ))}
+                    </select>
+                  </div>
                   <div className="space-y-1">
                     <label className="text-[10px] font-black uppercase text-[#7c4831] tracking-wider block">Từ ngày:</label>
                     <input
                       type="date"
                       value={payrollFromDate}
-                      onChange={e => setPayrollFromDate(e.target.value)}
+                      onChange={e => { setPayrollSelectedMonth(""); setPayrollFromDate(e.target.value); }}
                       className="input text-xs font-semibold w-36"
                     />
                   </div>
@@ -5674,14 +5770,14 @@ export default function AdminPortal() {
                     <input
                       type="date"
                       value={payrollToDate}
-                      onChange={e => setPayrollToDate(e.target.value)}
+                      onChange={e => { setPayrollSelectedMonth(""); setPayrollToDate(e.target.value); }}
                       className="input text-xs font-semibold w-36"
                     />
                   </div>
 
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <button
-                      onClick={fetchPayrollData}
+                      onClick={() => fetchPayrollData()}
                       disabled={payrollLoading}
                       type="button"
                       className="btn btn-primary text-xs py-2 px-3.5 h-9 flex items-center gap-1.5 shadow-xs"
