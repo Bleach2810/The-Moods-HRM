@@ -716,6 +716,21 @@ export default function AdminPortal() {
   const [editStaffName, setEditStaffName] = useState("");
   const [editStaffPhone, setEditStaffPhone] = useState("");
   const [editStaffWage, setEditStaffWage] = useState("");
+  const [editStaffNewPin, setEditStaffNewPin] = useState("");
+  const [editStaffResetPin, setEditStaffResetPin] = useState(false);
+
+  // Staff Profile Edit Permissions (configured by Admin per branch)
+  const [staffProfileEditPerms, setStaffProfileEditPerms] = useState<{
+    fullName: boolean;
+    phoneNumber: boolean;
+    pin: boolean;
+  }>({
+    fullName: true,
+    phoneNumber: false,
+    pin: true,
+  });
+  const [savingProfilePerms, setSavingProfilePerms] = useState(false);
+  const [profilePermsSavedMsg, setProfilePermsSavedMsg] = useState<string | null>(null);
 
   // Schedule Management States
   const [selectedScheduleDate, setSelectedScheduleDate] = useState(new Date().toISOString().split('T')[0]);
@@ -1322,6 +1337,22 @@ export default function AdminPortal() {
 
         const noteVal = data.find((c: any) => c.configKey === "ManagerNote")?.configValue;
         if (noteVal) setManagerNote(noteVal);
+
+        const profilePermsVal = data.find((c: any) => c.configKey === "StaffProfileEditPermissions")?.configValue;
+        if (profilePermsVal) {
+          try {
+            const parsedPerms = JSON.parse(profilePermsVal);
+            setStaffProfileEditPerms({
+              fullName: parsedPerms.fullName ?? true,
+              phoneNumber: parsedPerms.phoneNumber ?? false,
+              pin: parsedPerms.pin ?? true,
+            });
+          } catch {
+            setStaffProfileEditPerms({ fullName: true, phoneNumber: false, pin: true });
+          }
+        } else {
+          setStaffProfileEditPerms({ fullName: true, phoneNumber: false, pin: true });
+        }
 
         if (latVal && lngVal) {
           fetchAddressFromCoords(latVal, lngVal);
@@ -2122,9 +2153,43 @@ export default function AdminPortal() {
     }
   };
 
+  const handleSaveStaffProfilePerms = async () => {
+    setSavingProfilePerms(true);
+    setProfilePermsSavedMsg(null);
+    try {
+      const res = await fetch(`${getApiBaseUrl()}/api/attendance/config?locationId=${activeLocation?.id || "govap-branch"}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify([
+          {
+            configKey: "StaffProfileEditPermissions",
+            configValue: JSON.stringify(staffProfileEditPerms),
+            description: "Quyền nhân viên tự chỉnh sửa thông tin trên trang Hồ sơ cá nhân",
+          },
+        ]),
+      });
+      if (res.ok) {
+        setProfilePermsSavedMsg("Đã lưu quyền chỉnh sửa hồ sơ cho nhân viên chi nhánh!");
+        setTimeout(() => setProfilePermsSavedMsg(null), 3500);
+        fetchHrmConfigs();
+      } else {
+        alert("Lưu cấu hình quyền chỉnh sửa hồ sơ thất bại!");
+      }
+    } catch (err) {
+      console.error(err);
+      alert("Lỗi kết nối khi lưu quyền chỉnh sửa hồ sơ!");
+    } finally {
+      setSavingProfilePerms(false);
+    }
+  };
+
   const handleUpdateStaff = async (staffId: string) => {
     if (!editStaffName.trim() || !editStaffPhone.trim() || !editStaffWage) {
       alert("Vui lòng nhập đầy đủ thông tin!");
+      return;
+    }
+    if (!editStaffResetPin && editStaffNewPin.trim() && (editStaffNewPin.trim().length !== 6 || isNaN(Number(editStaffNewPin.trim())))) {
+      alert("Mã PIN mới phải gồm đúng 6 chữ số!");
       return;
     }
     const staffObj = staffList.find((u: any) => u.id === staffId);
@@ -2141,7 +2206,9 @@ export default function AdminPortal() {
           fullName: editStaffName.trim(),
           phoneNumber: editStaffPhone.trim(),
           hourlyWage: newWage,
-          skillIds: selectedEditStaffSkills
+          skillIds: selectedEditStaffSkills,
+          newPin: !editStaffResetPin && editStaffNewPin.trim() ? editStaffNewPin.trim() : undefined,
+          resetPin: editStaffResetPin ? true : undefined,
         })
       });
       const data = await res.json();
@@ -2163,6 +2230,8 @@ export default function AdminPortal() {
         }
         alert("Cập nhật thông tin nhân viên thành công!");
         setEditingStaffId(null);
+        setEditStaffNewPin("");
+        setEditStaffResetPin(false);
         setSelectedEditStaffSkills([]);
         fetchStaff();
       } else {
@@ -8164,6 +8233,31 @@ export default function AdminPortal() {
                                   </button>
                                 </div>
                               </div>
+                              <div className="p-2.5 rounded-xl bg-[#FAF9F6] border border-gray-150 space-y-2">
+                                <label className="text-[9px] font-black uppercase text-[#7c4831] block">Đặt lại mã PIN (tùy chọn)</label>
+                                <input
+                                  type="password"
+                                  inputMode="numeric"
+                                  maxLength={6}
+                                  disabled={editStaffResetPin}
+                                  placeholder="Nhập 6 số PIN mới (để trống nếu giữ nguyên)"
+                                  value={editStaffNewPin}
+                                  onChange={e => setEditStaffNewPin(e.target.value.replace(/\D/g, ""))}
+                                  className="input w-full text-xs font-mono font-semibold py-1 px-2.5 bg-white disabled:opacity-50"
+                                />
+                                <label className="flex items-center gap-1.5 text-[10px] font-bold text-[#4B3621] cursor-pointer select-none">
+                                  <input
+                                    type="checkbox"
+                                    checked={editStaffResetPin}
+                                    onChange={e => {
+                                      setEditStaffResetPin(e.target.checked);
+                                      if (e.target.checked) setEditStaffNewPin("");
+                                    }}
+                                    className="rounded text-[#7c4831] focus:ring-[#7c4831] w-3.5 h-3.5 cursor-pointer"
+                                  />
+                                  <span>Xóa mã PIN hiện tại (nhân viên tự tạo PIN mới khi đăng nhập)</span>
+                                </label>
+                              </div>
                             </div>
                             <div className="flex flex-wrap gap-2 pt-1 justify-between items-center">
                               <button
@@ -8176,7 +8270,11 @@ export default function AdminPortal() {
                               <div className="flex gap-2">
                                 <button
                                   type="button"
-                                  onClick={() => setEditingStaffId(null)}
+                                  onClick={() => {
+                                    setEditingStaffId(null);
+                                    setEditStaffNewPin("");
+                                    setEditStaffResetPin(false);
+                                  }}
                                   className="btn btn-ghost py-1 px-2.5 text-[10px] font-bold border border-gray-200 cursor-pointer"
                                 >
                                   Hủy
@@ -8224,6 +8322,8 @@ export default function AdminPortal() {
                                 setEditStaffPhone(staff.phoneNumber || staff.phone || "");
                                 setEditStaffWage(String(staff.hourlyWage || 25000));
                                 setEditStaffWageEffectiveDate(getVnTodayStr());
+                                setEditStaffNewPin("");
+                                setEditStaffResetPin(false);
                                 setSelectedEditStaffSkills(staff.skills ? staff.skills.map((sk: any) => sk.id) : []);
                               }}
                               className="btn btn-ghost py-1 px-2 text-[10px] font-bold border border-gray-250 hover:bg-gray-100 cursor-pointer"
@@ -8239,6 +8339,71 @@ export default function AdminPortal() {
                     })}
                   </div>
                 )}
+              </div>
+            </div>
+
+            {/* Staff Profile Edit Permissions Config */}
+            <div className="card p-4 space-y-3 border border-gray-100 bg-white">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-2.5">
+                <div>
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5 text-[#7c4831]">
+                    <Settings size={14} className="text-[#7c4831]" /> Quyền Nhân Sự Tự Sửa Trên Profile
+                  </h3>
+                  <p className="text-[10px] font-semibold text-gray-400 mt-0.5">
+                    Chọn những thông tin nhân viên chi nhánh được phép tự chỉnh sửa tại mục Hồ sơ cá nhân
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={savingProfilePerms}
+                  onClick={handleSaveStaffProfilePerms}
+                  className="btn btn-primary py-1.5 px-3.5 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  {savingProfilePerms ? <RefreshCw size={12} className="animate-spin" /> : "Lưu phân quyền"}
+                </button>
+              </div>
+              {profilePermsSavedMsg && (
+                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold flex items-center gap-1.5">
+                  <CheckCircle size={14} /> {profilePermsSavedMsg}
+                </div>
+              )}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[#FAF9F6] border border-gray-150 hover:border-[#7c4831]/40 cursor-pointer select-none transition-all">
+                  <input
+                    type="checkbox"
+                    checked={staffProfileEditPerms.fullName}
+                    onChange={e => setStaffProfileEditPerms(prev => ({ ...prev, fullName: e.target.checked }))}
+                    className="mt-0.5 rounded text-[#7c4831] focus:ring-[#7c4831] w-4 h-4 cursor-pointer"
+                  />
+                  <div>
+                    <p className="text-xs font-extrabold text-[#4B3621]">Họ và tên</p>
+                    <p className="text-[10px] text-gray-500 font-medium mt-0.5">Cho phép nhân viên tự cập nhật họ tên hiển thị</p>
+                  </div>
+                </label>
+                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[#FAF9F6] border border-gray-150 hover:border-[#7c4831]/40 cursor-pointer select-none transition-all">
+                  <input
+                    type="checkbox"
+                    checked={staffProfileEditPerms.phoneNumber}
+                    onChange={e => setStaffProfileEditPerms(prev => ({ ...prev, phoneNumber: e.target.checked }))}
+                    className="mt-0.5 rounded text-[#7c4831] focus:ring-[#7c4831] w-4 h-4 cursor-pointer"
+                  />
+                  <div>
+                    <p className="text-xs font-extrabold text-[#4B3621]">Số điện thoại</p>
+                    <p className="text-[10px] text-gray-500 font-medium mt-0.5">Cho phép nhân viên tự đổi SĐT đăng nhập (không trùng trong chi nhánh)</p>
+                  </div>
+                </label>
+                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[#FAF9F6] border border-gray-150 hover:border-[#7c4831]/40 cursor-pointer select-none transition-all">
+                  <input
+                    type="checkbox"
+                    checked={staffProfileEditPerms.pin}
+                    onChange={e => setStaffProfileEditPerms(prev => ({ ...prev, pin: e.target.checked }))}
+                    className="mt-0.5 rounded text-[#7c4831] focus:ring-[#7c4831] w-4 h-4 cursor-pointer"
+                  />
+                  <div>
+                    <p className="text-xs font-extrabold text-[#4B3621]">Thay đổi mã PIN cá nhân</p>
+                    <p className="text-[10px] text-gray-500 font-medium mt-0.5">Cho phép nhân viên tự đổi mã PIN 6 số trên trang Hồ sơ</p>
+                  </div>
+                </label>
               </div>
             </div>
           </div>

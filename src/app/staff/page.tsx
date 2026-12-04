@@ -175,6 +175,17 @@ export default function StaffPortal() {
   const [currentMonth, setCurrentMonth] = useState(5); // June (0-indexed)
   const [oldPin, setOldPin] = useState("");
   const [newPin, setNewPin] = useState("");
+  const [pPhone, setPPhone] = useState("");
+  const [profileEditPerms, setProfileEditPerms] = useState<{
+    fullName: boolean;
+    phoneNumber: boolean;
+    pin: boolean;
+  }>({
+    fullName: true,
+    phoneNumber: false,
+    pin: true,
+  });
+  const [profileError, setProfileError] = useState<string | null>(null);
   const [isAuthChecking, setIsAuthChecking] = useState(true);
 
   const router = useRouter();
@@ -188,6 +199,13 @@ export default function StaffPortal() {
       const res = await fetch(`${getApiBaseUrl()}/api/auth/staff/profile?userId=${encodeURIComponent(sId)}&phone=${phoneParam}&locationId=${encodeURIComponent(locId)}`);
       if (res.ok) {
         const fresh = await res.json();
+        if (fresh?.editableFields) {
+          setProfileEditPerms({
+            fullName: fresh.editableFields.fullName ?? true,
+            phoneNumber: fresh.editableFields.phoneNumber ?? false,
+            pin: fresh.editableFields.pin ?? true,
+          });
+        }
         if (fresh && fresh.id) {
           setLocalStaff((prev: any) => {
             const updated = {
@@ -374,38 +392,66 @@ export default function StaffPortal() {
 
   React.useEffect(() => {
     if (activeStaff) {
-      setPName(activeStaff.name || "");
+      setPName(activeStaff.fullName || activeStaff.name || "");
+      setPPhone(activeStaff.phoneNumber || activeStaff.phone || "");
     }
   }, [activeStaff]);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    const updatedStaff = {
-      ...activeStaff,
-      name: pName.trim(),
-      fullName: pName.trim()
-    };
-    if (typeof window !== "undefined") {
-      localStorage.setItem("moods_active_staff", JSON.stringify(updatedStaff));
+    setProfileError(null);
+    if (!profileEditPerms.fullName && !profileEditPerms.phoneNumber) {
+      return;
     }
-    setLocalStaff(updatedStaff);
+
+    const payload: Record<string, any> = {
+      id: activeStaff.id,
+      locationId: activeStaff?.locationId || activeLocation?.id || "",
+    };
+    if (profileEditPerms.fullName) {
+      payload.fullName = pName.trim();
+    }
+    if (profileEditPerms.phoneNumber) {
+      payload.phoneNumber = pPhone.trim();
+    }
 
     try {
-      await fetch(`${getApiBaseUrl()}/api/auth/staff/update-profile`, {
+      const res = await fetch(`${getApiBaseUrl()}/api/auth/staff/update-profile`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: activeStaff.id,
-          fullName: pName.trim(),
-          locationId: activeLocation?.id || ""
-        })
+        body: JSON.stringify(payload),
       });
+      const data = await res.json();
+      if (!res.ok) {
+        setProfileError(data.message || "Không thể cập nhật hồ sơ!");
+        return;
+      }
+
+      if (data?.editableFields) {
+        setProfileEditPerms({
+          fullName: data.editableFields.fullName ?? true,
+          phoneNumber: data.editableFields.phoneNumber ?? false,
+          pin: data.editableFields.pin ?? true,
+        });
+      }
+
+      const updatedStaff = {
+        ...activeStaff,
+        name: data.fullName || activeStaff.name,
+        fullName: data.fullName || activeStaff.fullName,
+        phone: data.phoneNumber || activeStaff.phone,
+        phoneNumber: data.phoneNumber || activeStaff.phoneNumber,
+      };
+      if (typeof window !== "undefined") {
+        localStorage.setItem("moods_active_staff", JSON.stringify(updatedStaff));
+      }
+      setLocalStaff(updatedStaff);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 3000);
     } catch (err) {
       console.error("Error saving profile to backend:", err);
+      setProfileError("Lỗi kết nối máy chủ khi lưu hồ sơ!");
     }
-
-    setSaved(true);
-    setTimeout(() => setSaved(false), 3000);
   };
 
   const handleChangePin = async (e: React.FormEvent) => {
@@ -3513,7 +3559,12 @@ export default function StaffPortal() {
         <form onSubmit={handleSaveProfile} className="card space-y-4">
           {saved && (
             <div className="p-3 bg-[#D3ECE1] rounded-xl text-xs text-[#1B523A] flex items-center gap-1.5 font-bold shadow-sm animate-scaleIn">
-              <CheckCircle size={14} /> Cập nhật họ tên thành công!
+              <CheckCircle size={14} /> Cập nhật hồ sơ thành công!
+            </div>
+          )}
+          {profileError && (
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 font-bold">
+              {profileError}
             </div>
           )}
           <div className="space-y-1.5">
@@ -3521,12 +3572,34 @@ export default function StaffPortal() {
             <input type="text" disabled value={activeStaff.id} className="input w-full text-sm opacity-60 cursor-not-allowed font-mono font-bold" />
           </div>
           <div className="space-y-1.5">
-            <label className="text-[10px] text-[#7c4831] font-bold uppercase tracking-wider block">Số điện thoại</label>
-            <input type="text" disabled value={activeStaff.phone || activeStaff.phoneNumber || "Chưa cập nhật"} className="input w-full text-sm opacity-60 cursor-not-allowed font-mono font-bold" />
+            <label className="text-[10px] text-[#7c4831] font-bold uppercase tracking-wider flex items-center justify-between">
+              <span>Số điện thoại {profileEditPerms.phoneNumber ? "*" : ""}</span>
+              {!profileEditPerms.phoneNumber && <span className="text-[9px] text-[#7c4831]/50 normal-case font-semibold">Chỉ quản trị viên được sửa</span>}
+            </label>
+            <input
+              type="tel"
+              required={profileEditPerms.phoneNumber}
+              disabled={!profileEditPerms.phoneNumber}
+              value={profileEditPerms.phoneNumber ? pPhone : (activeStaff.phone || activeStaff.phoneNumber || "Chưa cập nhật")}
+              onChange={e => setPPhone(e.target.value)}
+              className={`input w-full text-sm font-mono font-bold ${!profileEditPerms.phoneNumber ? "opacity-60 cursor-not-allowed" : ""}`}
+              id="staff-p-phone"
+            />
           </div>
           <div className="space-y-1.5">
-            <label className="text-[10px] text-[#4B3621]/80 font-bold uppercase tracking-wider block">Họ và tên *</label>
-            <input type="text" required value={pName} onChange={e => setPName(e.target.value)} className="input w-full text-sm font-semibold" id="staff-p-name" />
+            <label className="text-[10px] text-[#4B3621]/80 font-bold uppercase tracking-wider flex items-center justify-between">
+              <span>Họ và tên {profileEditPerms.fullName ? "*" : ""}</span>
+              {!profileEditPerms.fullName && <span className="text-[9px] text-[#7c4831]/50 normal-case font-semibold">Chỉ quản trị viên được sửa</span>}
+            </label>
+            <input
+              type="text"
+              required={profileEditPerms.fullName}
+              disabled={!profileEditPerms.fullName}
+              value={pName}
+              onChange={e => setPName(e.target.value)}
+              className={`input w-full text-sm font-semibold ${!profileEditPerms.fullName ? "opacity-60 cursor-not-allowed" : ""}`}
+              id="staff-p-name"
+            />
           </div>
           <div className="space-y-1.5">
             <label className="text-[10px] text-[#7c4831] font-bold uppercase tracking-wider block">Vai trò công việc</label>
@@ -3540,7 +3613,13 @@ export default function StaffPortal() {
             <label className="text-[10px] text-[#7c4831] font-bold uppercase tracking-wider block">Chi nhánh đang trực</label>
             <input type="text" disabled value={activeStaff.locationName || activeLocation?.name || "The Moods Gò Vấp"} className="input w-full text-sm opacity-60 cursor-not-allowed font-semibold" />
           </div>
-          <button type="submit" className="btn btn-primary w-full py-3.5 text-sm font-bold" id="staff-save">Lưu hồ sơ</button>
+          {(profileEditPerms.fullName || profileEditPerms.phoneNumber) ? (
+            <button type="submit" className="btn btn-primary w-full py-3.5 text-sm font-bold" id="staff-save">Lưu hồ sơ</button>
+          ) : (
+            <div className="p-3 rounded-xl bg-[#FAF9F6] border border-[#7c4831]/15 text-[11px] font-semibold text-[#7c4831]/70 text-center">
+              Quản trị viên đã khóa quyền tự chỉnh sửa thông tin hồ sơ. Vui lòng liên hệ quản lý nếu cần cập nhật.
+            </div>
+          )}
         </form>
 
         {/* === THAY ĐỔI MÃ PIN === */}
@@ -3554,41 +3633,47 @@ export default function StaffPortal() {
               </p>
             </div>
           </div>
-          <form onSubmit={handleChangePin} className="space-y-3">
-            <div className="space-y-1.5">
-              <label className="text-[10px] text-[#4B3621]/80 font-bold uppercase tracking-wider block">Mã PIN cũ (6 số) *</label>
-              <input
-                type="password"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                maxLength={6}
-                required
-                placeholder="Nhập 6 số PIN cũ"
-                value={oldPin}
-                onChange={e => setOldPin(e.target.value.replace(/\D/g, ''))}
-                className="input w-full text-sm font-mono font-semibold"
-                id="staff-old-pin"
-              />
+          {profileEditPerms.pin ? (
+            <form onSubmit={handleChangePin} className="space-y-3">
+              <div className="space-y-1.5">
+                <label className="text-[10px] text-[#4B3621]/80 font-bold uppercase tracking-wider block">Mã PIN cũ (6 số) *</label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  maxLength={6}
+                  required
+                  placeholder="Nhập 6 số PIN cũ"
+                  value={oldPin}
+                  onChange={e => setOldPin(e.target.value.replace(/\D/g, ''))}
+                  className="input w-full text-sm font-mono font-semibold"
+                  id="staff-old-pin"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-[10px] text-[#4B3621]/80 font-bold uppercase tracking-wider block">Mã PIN mới (6 số) *</label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  maxLength={6}
+                  required
+                  placeholder="Nhập 6 số PIN mới"
+                  value={newPin}
+                  onChange={e => setNewPin(e.target.value.replace(/\D/g, ''))}
+                  className="input w-full text-sm font-mono font-semibold"
+                  id="staff-new-pin"
+                />
+              </div>
+              <button type="submit" className="btn btn-primary w-full py-3 text-xs font-bold uppercase tracking-wider" id="staff-change-pin-btn">
+                Cập nhật mã PIN
+              </button>
+            </form>
+          ) : (
+            <div className="p-3 rounded-xl bg-[#FAF9F6] border border-[#7c4831]/15 text-[11px] font-semibold text-[#7c4831]/70 text-center">
+              Quản trị viên hiện không cho phép nhân viên tự đổi mã PIN. Vui lòng liên hệ quản lý nếu cần cấp lại PIN.
             </div>
-            <div className="space-y-1.5">
-              <label className="text-[10px] text-[#4B3621]/80 font-bold uppercase tracking-wider block">Mã PIN mới (6 số) *</label>
-              <input
-                type="password"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                maxLength={6}
-                required
-                placeholder="Nhập 6 số PIN mới"
-                value={newPin}
-                onChange={e => setNewPin(e.target.value.replace(/\D/g, ''))}
-                className="input w-full text-sm font-mono font-semibold"
-                id="staff-new-pin"
-              />
-            </div>
-            <button type="submit" className="btn btn-primary w-full py-3 text-xs font-bold uppercase tracking-wider" id="staff-change-pin-btn">
-              Cập nhật mã PIN
-            </button>
-          </form>
+          )}
         </div>
 
         {/* === NOTE CỦA QUẢN LÝ === */}

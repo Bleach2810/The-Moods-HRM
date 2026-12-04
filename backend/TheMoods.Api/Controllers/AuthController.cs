@@ -444,6 +444,15 @@ namespace TheMoods.Api.Controllers
                 return NotFound(new { message = "Nhân viên không tồn tại!" });
             }
 
+            var targetLocId = !string.IsNullOrWhiteSpace(dto.LocationId)
+                ? dto.LocationId
+                : user.UserLocations?.FirstOrDefault(ul => ul.IsActive)?.LocationId ?? "govap-branch";
+            var perms = await GetStaffProfileEditPermissionsAsync(targetLocId);
+            if (!perms.Pin)
+            {
+                return StatusCode(403, new { message = "Quản trị viên không cho phép nhân viên tự thay đổi mã PIN!" });
+            }
+
             var hashedOld = HashPin(dto.OldPin);
             if (user.PinHash != dto.OldPin && user.PinHash != hashedOld)
             {
@@ -564,6 +573,33 @@ namespace TheMoods.Api.Controllers
             return BadRequest(new { message = "Xác thực vân tay thất bại hoặc không trùng khớp thiết bị!", success = false });
         }
 
+        private async Task<StaffProfileEditPermissionsDto> GetStaffProfileEditPermissionsAsync(string? locationId)
+        {
+            var defaults = new StaffProfileEditPermissionsDto { FullName = true, PhoneNumber = false, Pin = true };
+            var locId = string.IsNullOrWhiteSpace(locationId) ? "govap-branch" : locationId;
+
+            var config = await _context.PayrollConfigs
+                .FirstOrDefaultAsync(c => c.LocationId == locId && c.ConfigKey == "StaffProfileEditPermissions" && c.IsActive);
+
+            if (config == null || string.IsNullOrWhiteSpace(config.ConfigValue))
+            {
+                return defaults;
+            }
+
+            try
+            {
+                var parsed = System.Text.Json.JsonSerializer.Deserialize<StaffProfileEditPermissionsDto>(
+                    config.ConfigValue,
+                    new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }
+                );
+                return parsed ?? defaults;
+            }
+            catch
+            {
+                return defaults;
+            }
+        }
+
         // 8b. Lấy thông tin chi tiết hồ sơ nhân viên (Profile động từ DB)
         [HttpGet("staff/profile")]
         public async Task<IActionResult> GetStaffProfile([FromQuery] string? userId = null, [FromQuery] string? phone = null, [FromQuery] string? locationId = null)
@@ -598,6 +634,7 @@ namespace TheMoods.Api.Controllers
             }
 
             var profile = BuildStaffProfile(user, locationId);
+            var perms = await GetStaffProfileEditPermissionsAsync(!string.IsNullOrWhiteSpace(profile.LocationId) ? profile.LocationId : locationId);
             return Ok(new
             {
                 id = profile.Id,
@@ -609,7 +646,13 @@ namespace TheMoods.Api.Controllers
                 locationId = profile.LocationId,
                 locationName = profile.LocationName,
                 hasPin = profile.HasPin,
-                bioEnabled = profile.BioEnabled
+                bioEnabled = profile.BioEnabled,
+                editableFields = new
+                {
+                    fullName = perms.FullName,
+                    phoneNumber = perms.PhoneNumber,
+                    pin = perms.Pin
+                }
             });
         }
 
@@ -633,9 +676,54 @@ namespace TheMoods.Api.Controllers
                 return NotFound(new { message = "Không tìm thấy nhân viên!" });
             }
 
-            if (!string.IsNullOrWhiteSpace(dto.FullName))
+            var targetLocationId = !string.IsNullOrWhiteSpace(dto.LocationId)
+                ? dto.LocationId
+                : user.UserLocations.FirstOrDefault(ul => ul.IsActive)?.LocationId ?? "govap-branch";
+            var perms = await GetStaffProfileEditPermissionsAsync(targetLocationId);
+
+            if (dto.FullName != null)
             {
-                user.FullName = dto.FullName.Trim();
+                var trimmedName = dto.FullName.Trim();
+                if (!string.IsNullOrWhiteSpace(trimmedName) && trimmedName != user.FullName)
+                {
+                    if (!perms.FullName)
+                    {
+                        return StatusCode(403, new { message = "Quản trị viên không cho phép nhân viên tự chỉnh sửa Họ và tên!" });
+                    }
+                    user.FullName = trimmedName;
+                }
+            }
+
+            if (dto.PhoneNumber != null)
+            {
+                var trimmedPhone = dto.PhoneNumber.Trim();
+                if (!string.IsNullOrWhiteSpace(trimmedPhone) && trimmedPhone != user.PhoneNumber)
+                {
+                    if (!perms.PhoneNumber)
+                    {
+                        return StatusCode(403, new { message = "Quản trị viên không cho phép nhân viên tự chỉnh sửa Số điện thoại!" });
+                    }
+
+                    var userLocationId = user.UserLocations.FirstOrDefault(ul => ul.IsActive)?.LocationId ?? targetLocationId;
+                    if (!string.IsNullOrWhiteSpace(userLocationId))
+                    {
+                        var phoneExistsInBranch = await _context.UserLocations
+                            .AnyAsync(ul =>
+                                ul.LocationId == userLocationId &&
+                                ul.IsActive &&
+                                ul.UserId != user.Id &&
+                                ul.User != null &&
+                                ul.User.PhoneNumber == trimmedPhone &&
+                                !ul.User.IsDeleted);
+
+                        if (phoneExistsInBranch)
+                        {
+                            return BadRequest(new { message = "Số điện thoại này đã tồn tại trong chi nhánh!" });
+                        }
+                    }
+
+                    user.PhoneNumber = trimmedPhone;
+                }
             }
 
             await _context.SaveChangesAsync();
@@ -651,7 +739,13 @@ namespace TheMoods.Api.Controllers
                 roleName = profile.RoleName,
                 hourlyWage = profile.HourlyWage,
                 locationId = profile.LocationId,
-                locationName = profile.LocationName
+                locationName = profile.LocationName,
+                editableFields = new
+                {
+                    fullName = perms.FullName,
+                    phoneNumber = perms.PhoneNumber,
+                    pin = perms.Pin
+                }
             });
         }
 
@@ -970,6 +1064,20 @@ namespace TheMoods.Api.Controllers
                 }
             }
 
+            if (dto.ResetPin == true)
+            {
+                user.PinHash = null;
+            }
+            else if (!string.IsNullOrWhiteSpace(dto.NewPin))
+            {
+                var trimmedPin = dto.NewPin.Trim();
+                if (trimmedPin.Length != 6 || !int.TryParse(trimmedPin, out _))
+                {
+                    return BadRequest(new { message = "Mã PIN mới phải gồm đúng 6 chữ số!" });
+                }
+                user.PinHash = HashPin(trimmedPin);
+            }
+
             await _context.SaveChangesAsync();
             return Ok(new { message = "Cập nhật thông tin nhân viên thành công!" });
         }
@@ -1012,6 +1120,8 @@ namespace TheMoods.Api.Controllers
         public decimal? HourlyWage { get; set; }
         public bool? IsDeleted { get; set; }
         public System.Collections.Generic.List<string>? SkillIds { get; set; }
+        public string? NewPin { get; set; }
+        public bool? ResetPin { get; set; }
     }
 
     public class CreateSkillDto
@@ -1091,10 +1201,18 @@ namespace TheMoods.Api.Controllers
         public string? BiometricKey { get; set; }
     }
 
+    public class StaffProfileEditPermissionsDto
+    {
+        public bool FullName { get; set; } = true;
+        public bool PhoneNumber { get; set; } = false;
+        public bool Pin { get; set; } = true;
+    }
+
     public class UpdateStaffProfileDto
     {
         public string Id { get; set; } = string.Empty;
         public string? FullName { get; set; }
+        public string? PhoneNumber { get; set; }
         public string? LocationId { get; set; }
     }
 }
