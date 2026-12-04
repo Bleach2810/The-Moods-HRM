@@ -431,6 +431,9 @@ namespace TheMoods.Api.Controllers
         {
             if (string.IsNullOrEmpty(locationId)) locationId = "govap-branch";
 
+            var location = await _context.Locations.FirstOrDefaultAsync(l => l.Id == locationId);
+            var locationName = !string.IsNullOrWhiteSpace(location?.Name) ? location.Name : locationId;
+
             var avails = await _context.StaffAvailabilities
                 .Include(sa => sa.User)
                 .Where(sa => sa.LocationId == locationId)
@@ -440,16 +443,27 @@ namespace TheMoods.Api.Controllers
             using var workbook = new ClosedXML.Excel.XLWorkbook();
             var ws = workbook.Worksheets.Add("Ca Ranh Nhan Vien");
 
-            // Header row
-            ws.Cell(1, 1).Value = "Ho ten";
-            ws.Cell(1, 2).Value = "So dien thoai";
-            ws.Cell(1, 3).Value = "Ngay dang ky";
-            ws.Cell(1, 4).Value = "Thu";
-            ws.Cell(1, 5).Value = "Gio bat dau";
-            ws.Cell(1, 6).Value = "Gio ket thuc";
-            ws.Cell(1, 7).Value = "Tong so gio ranh";
+            // Branch name cell
+            var branchRange = ws.Range(1, 1, 1, 7).Merge();
+            ws.Cell(1, 1).Value = $"Chi nhánh: {locationName}";
+            branchRange.Style.Font.Bold = true;
+            branchRange.Style.Font.FontSize = 13;
+            branchRange.Style.Font.FontColor = ClosedXML.Excel.XLColor.FromHtml("#7c4831");
+            branchRange.Style.Fill.BackgroundColor = ClosedXML.Excel.XLColor.FromHtml("#F5EBE6");
+            branchRange.Style.Alignment.Horizontal = ClosedXML.Excel.XLAlignmentHorizontalValues.Center;
+            branchRange.Style.Alignment.Vertical = ClosedXML.Excel.XLAlignmentVerticalValues.Center;
+            ws.Row(1).Height = 26;
 
-            var headerRange = ws.Range(1, 1, 1, 7);
+            // Header row
+            ws.Cell(2, 1).Value = "Ho ten";
+            ws.Cell(2, 2).Value = "So dien thoai";
+            ws.Cell(2, 3).Value = "Ngay dang ky";
+            ws.Cell(2, 4).Value = "Thu";
+            ws.Cell(2, 5).Value = "Gio bat dau";
+            ws.Cell(2, 6).Value = "Gio ket thuc";
+            ws.Cell(2, 7).Value = "Tong so gio ranh";
+
+            var headerRange = ws.Range(2, 1, 2, 7);
             headerRange.Style.Font.Bold = true;
             headerRange.Style.Fill.BackgroundColor = ClosedXML.Excel.XLColor.FromHtml("#7c4831");
             headerRange.Style.Font.FontColor = ClosedXML.Excel.XLColor.White;
@@ -470,20 +484,20 @@ namespace TheMoods.Api.Controllers
                     _ => ""
                 };
 
-                ws.Cell(i + 2, 1).Value = sa.User?.FullName ?? "";
-                ws.Cell(i + 2, 2).Value = sa.User?.PhoneNumber ?? "";
-                ws.Cell(i + 2, 3).Value = sa.Date.ToString("yyyy-MM-dd");
-                ws.Cell(i + 2, 4).Value = thuStr;
+                ws.Cell(i + 3, 1).Value = sa.User?.FullName ?? "";
+                ws.Cell(i + 3, 2).Value = sa.User?.PhoneNumber ?? "";
+                ws.Cell(i + 3, 3).Value = sa.Date.ToString("yyyy-MM-dd");
+                ws.Cell(i + 3, 4).Value = thuStr;
 
-                var startCell = ws.Cell(i + 2, 5);
+                var startCell = ws.Cell(i + 3, 5);
                 startCell.Value = sa.StartTime.ToString(@"hh\:mm");
                 startCell.Style.NumberFormat.Format = "@";
 
-                var endCell = ws.Cell(i + 2, 6);
+                var endCell = ws.Cell(i + 3, 6);
                 endCell.Value = sa.EndTime.ToString(@"hh\:mm");
                 endCell.Style.NumberFormat.Format = "@";
 
-                ws.Cell(i + 2, 7).Value = sa.TotalHours;
+                ws.Cell(i + 3, 7).Value = sa.TotalHours;
             }
 
             ws.Columns().AdjustToContents();
@@ -1716,22 +1730,36 @@ namespace TheMoods.Api.Controllers
                     u.OfficialSchedules.Any(s => s.LocationId == locationId)
                 ).ToList();
 
+                var location = await _context.Locations.FirstOrDefaultAsync(l => l.Id == locationId);
+                var locationName = !string.IsNullOrWhiteSpace(location?.Name) ? location.Name : locationId;
+
                 using var workbook = new ClosedXML.Excel.XLWorkbook();
                 var ws = workbook.Worksheets.Add("Bang Luong Chi Nhanh");
 
-                // Header row
-                ws.Cell(1, 1).Value = "Họ tên";
-                ws.Cell(1, 2).Value = "Số điện thoại";
-                ws.Cell(1, 3).Value = "Lương/giờ";
-                ws.Cell(1, 4).Value = "Tổng giờ làm";
-                ws.Cell(1, 5).Value = "Lương cơ bản";
-                ws.Cell(1, 6).Value = "Phụ cấp ca (Đêm/BV)";
-                ws.Cell(1, 7).Value = "Thưởng";
-                ws.Cell(1, 8).Value = "Phạt đi trễ";
-                ws.Cell(1, 9).Value = "Tạm ứng";
-                ws.Cell(1, 10).Value = "Lương thực nhận";
+                // Branch name cell
+                var branchRange = ws.Range(1, 1, 1, 10).Merge();
+                ws.Cell(1, 1).Value = $"Chi nhánh: {locationName}";
+                branchRange.Style.Font.Bold = true;
+                branchRange.Style.Font.FontSize = 13;
+                branchRange.Style.Font.FontColor = ClosedXML.Excel.XLColor.FromHtml("#7c4831");
+                branchRange.Style.Fill.BackgroundColor = ClosedXML.Excel.XLColor.FromHtml("#F5EBE6");
+                branchRange.Style.Alignment.Horizontal = ClosedXML.Excel.XLAlignmentHorizontalValues.Center;
+                branchRange.Style.Alignment.Vertical = ClosedXML.Excel.XLAlignmentVerticalValues.Center;
+                ws.Row(1).Height = 26;
 
-                var headerRange = ws.Range(1, 1, 1, 10);
+                // Header row
+                ws.Cell(2, 1).Value = "Họ tên";
+                ws.Cell(2, 2).Value = "Số điện thoại";
+                ws.Cell(2, 3).Value = "Lương/giờ";
+                ws.Cell(2, 4).Value = "Tổng giờ làm";
+                ws.Cell(2, 5).Value = "Lương cơ bản";
+                ws.Cell(2, 6).Value = "Phụ cấp ca (Đêm/BV)";
+                ws.Cell(2, 7).Value = "Thưởng";
+                ws.Cell(2, 8).Value = "Phạt đi trễ";
+                ws.Cell(2, 9).Value = "Tạm ứng";
+                ws.Cell(2, 10).Value = "Lương thực nhận";
+
+                var headerRange = ws.Range(2, 1, 2, 10);
                 headerRange.Style.Font.Bold = true;
                 headerRange.Style.Fill.BackgroundColor = ClosedXML.Excel.XLColor.FromHtml("#7c4831");
                 headerRange.Style.Font.FontColor = ClosedXML.Excel.XLColor.White;
@@ -1751,7 +1779,7 @@ namespace TheMoods.Api.Controllers
                     allExcelExtensions = new List<ShiftExtension>();
                 }
 
-                int rowIdx = 2;
+                int rowIdx = 3;
                 double grandTotalHours = 0;
                 decimal grandBaseSalary = 0;
                 decimal grandShiftAllowance = 0;
