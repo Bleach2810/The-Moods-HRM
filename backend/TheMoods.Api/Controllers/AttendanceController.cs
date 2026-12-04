@@ -1228,6 +1228,8 @@ namespace TheMoods.Api.Controllers
                     u.OfficialSchedules.Any(s => s.LocationId == locationId)
                 ).ToList();
 
+                users = SortUsersByPayrollOrder(users, configs);
+
                 var payrolls = new List<object>();
 
                 // Lấy toàn bộ các ca kéo ca (làm thêm) đã duyệt trong kỳ của chi nhánh
@@ -1730,6 +1732,8 @@ namespace TheMoods.Api.Controllers
                     u.OfficialSchedules.Any(s => s.LocationId == locationId)
                 ).ToList();
 
+                users = SortUsersByPayrollOrder(users, configs);
+
                 var location = await _context.Locations.FirstOrDefaultAsync(l => l.Id == locationId);
                 var locationName = !string.IsNullOrWhiteSpace(location?.Name) ? location.Name : locationId;
 
@@ -2038,6 +2042,37 @@ namespace TheMoods.Api.Controllers
             }
         }
 
+
+        // Helper: Sắp xếp danh sách nhân sự theo thứ tự bảng lương Admin đã lưu
+        private List<User> SortUsersByPayrollOrder(List<User> users, List<PayrollConfig> configs)
+        {
+            var orderStr = configs.FirstOrDefault(c => c.ConfigKey == "PayrollStaffOrder")?.ConfigValue;
+            if (string.IsNullOrWhiteSpace(orderStr)) return users;
+
+            try
+            {
+                var orderIds = JsonSerializer.Deserialize<List<string>>(orderStr);
+                if (orderIds == null || orderIds.Count == 0) return users;
+
+                var orderMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < orderIds.Count; i++)
+                {
+                    if (!string.IsNullOrWhiteSpace(orderIds[i]) && !orderMap.ContainsKey(orderIds[i]))
+                    {
+                        orderMap[orderIds[i]] = i;
+                    }
+                }
+
+                return users
+                    .OrderBy(u => orderMap.TryGetValue(u.Id, out int idx) ? idx : int.MaxValue)
+                    .ThenBy(u => u.FullName)
+                    .ToList();
+            }
+            catch
+            {
+                return users;
+            }
+        }
 
         // Helper: Tính khoảng cách GPS dựa trên Haversine
         private double CalculateDistance(double lat1, double lon1, double lat2, double lon2)

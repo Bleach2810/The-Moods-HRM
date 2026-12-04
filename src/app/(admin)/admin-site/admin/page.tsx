@@ -3,7 +3,7 @@
 import React, { useState, useRef } from "react";
 import { toPng } from "html-to-image";
 import { useApp } from "@/context/AppContext";
-import { LayoutDashboard, Megaphone, Calendar, FileCheck, Settings, Users, ImagePlus, PlusCircle, MessageSquare, ArrowLeft, ArrowLeftRight, Menu, X, ChevronRight, TrendingUp, MapPin, UserCheck, Clock, Gift, Plus, CheckCircle, XCircle, Search, Edit3, Coffee, Send, Bell, ScanLine, AlertTriangle, RefreshCw, LogOut, Lock, DollarSign, Award, Trash2, FileText, ZoomIn, ZoomOut, Camera, Maximize2, Minimize2, Download, Copy, Check, FileSpreadsheet } from "lucide-react";
+import { LayoutDashboard, Megaphone, Calendar, FileCheck, Settings, Users, ImagePlus, PlusCircle, MessageSquare, ArrowLeft, ArrowLeftRight, ArrowUp, ArrowDown, ArrowUpDown, GripVertical, Menu, X, ChevronRight, TrendingUp, MapPin, UserCheck, Clock, Gift, Plus, CheckCircle, XCircle, Search, Edit3, Coffee, Send, Bell, ScanLine, AlertTriangle, RefreshCw, LogOut, Lock, DollarSign, Award, Trash2, FileText, ZoomIn, ZoomOut, Camera, Maximize2, Minimize2, Download, Copy, Check, FileSpreadsheet } from "lucide-react";
 import Link from "next/link";
 import PullToRefresh from "@/components/PullToRefresh";
 import ModalPortal from "@/components/ModalPortal";
@@ -879,6 +879,14 @@ export default function AdminPortal() {
 
   // Payroll States
   const [payrollList, setPayrollList] = useState<any[]>([]);
+  const [draggedPayrollUserId, setDraggedPayrollUserId] = useState<string | null>(null);
+  const [dragOverPayrollUserId, setDragOverPayrollUserId] = useState<string | null>(null);
+  const [payrollOrderSaving, setPayrollOrderSaving] = useState(false);
+  const [payrollOrderSavedMsg, setPayrollOrderSavedMsg] = useState<string | null>(null);
+  const [showPayrollReorderModal, setShowPayrollReorderModal] = useState(false);
+  const [reorderDraftList, setReorderDraftList] = useState<any[]>([]);
+  const [touchDragIdx, setTouchDragIdx] = useState<number | null>(null);
+  const [touchOverIdx, setTouchOverIdx] = useState<number | null>(null);
   const [payrollFromDate, setPayrollFromDate] = useState(() => {
     const d = new Date();
     const year = d.getFullYear();
@@ -1447,6 +1455,80 @@ export default function AdminPortal() {
     } finally {
       setPayrollLoading(false);
     }
+  };
+
+  const savePayrollStaffOrder = async (orderedList: any[]) => {
+    setPayrollOrderSaving(true);
+    setPayrollOrderSavedMsg(null);
+    try {
+      const orderIds = orderedList.map((item: any) => item.userId).filter(Boolean);
+      const res = await fetch(`${getApiBaseUrl()}/api/attendance/config?locationId=${activeLocation?.id || "govap-branch"}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify([
+          {
+            configKey: "PayrollStaffOrder",
+            configValue: JSON.stringify(orderIds),
+            description: "Thứ tự hiển thị nhân sự trên bảng lương và file Excel",
+          },
+        ]),
+      });
+      if (res.ok) {
+        setPayrollOrderSavedMsg("Đã lưu thứ tự (Excel tự cập nhật)");
+        setTimeout(() => setPayrollOrderSavedMsg(null), 2500);
+      }
+    } catch (err) {
+      console.error("Lỗi lưu thứ tự bảng lương:", err);
+    } finally {
+      setPayrollOrderSaving(false);
+    }
+  };
+
+  const movePayrollStaff = (index: number, direction: -1 | 1) => {
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= payrollList.length) return;
+    const nextList = [...payrollList];
+    const [moved] = nextList.splice(index, 1);
+    nextList.splice(targetIndex, 0, moved);
+    setPayrollList(nextList);
+    savePayrollStaffOrder(nextList);
+  };
+
+  const handleDropPayrollStaff = (sourceUserId: string, targetUserId: string) => {
+    setDraggedPayrollUserId(null);
+    setDragOverPayrollUserId(null);
+    if (!sourceUserId || !targetUserId || sourceUserId === targetUserId) return;
+    const fromIdx = payrollList.findIndex((item: any) => item.userId === sourceUserId);
+    const toIdx = payrollList.findIndex((item: any) => item.userId === targetUserId);
+    if (fromIdx === -1 || toIdx === -1) return;
+    const nextList = [...payrollList];
+    const [moved] = nextList.splice(fromIdx, 1);
+    nextList.splice(toIdx, 0, moved);
+    setPayrollList(nextList);
+    savePayrollStaffOrder(nextList);
+  };
+
+  const openPayrollReorderModal = () => {
+    setReorderDraftList([...payrollList]);
+    setTouchDragIdx(null);
+    setTouchOverIdx(null);
+    setShowPayrollReorderModal(true);
+  };
+
+  const moveDraftPayrollStaff = (fromIdx: number, toIdx: number) => {
+    if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= reorderDraftList.length || toIdx >= reorderDraftList.length) return;
+    setReorderDraftList(prev => {
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return next;
+    });
+  };
+
+  const handleSaveReorderModal = async () => {
+    setPayrollList(reorderDraftList);
+    await savePayrollStaffOrder(reorderDraftList);
+    setShowPayrollReorderModal(false);
   };
 
   const recentPayrollMonths = (() => {
@@ -5938,10 +6020,20 @@ export default function AdminPortal() {
                 </div>
 
                 {/* Toolbar điều khiển (chỉ hiển thị trên web, tự động ẩn khi chụp ảnh) */}
-                <div data-exclude-export="true" className="p-3 border-b border-gray-150 flex flex-wrap justify-between items-center gap-2 bg-[#FAF9F6]/50">
-                  <div className="flex items-center gap-2">
+                <div data-exclude-export="true" className="p-3 border-b border-gray-150 flex flex-col sm:flex-row sm:flex-wrap justify-between sm:items-center gap-2.5 bg-[#FAF9F6]/50">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-xs font-extrabold uppercase tracking-wider text-[#7c4831]">Bảng lương chi nhánh</span>
                     <span className="text-[10px] font-semibold text-gray-500">Đơn vị: VNĐ</span>
+                    {payrollOrderSaving && (
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-stone-100 text-stone-600 font-bold flex items-center gap-1">
+                        <RefreshCw size={10} className="animate-spin" /> Đang lưu thứ tự...
+                      </span>
+                    )}
+                    {payrollOrderSavedMsg && !payrollOrderSaving && (
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold flex items-center gap-1">
+                        <CheckCircle size={10} /> {payrollOrderSavedMsg}
+                      </span>
+                    )}
                     {payrollStaffSearch && (
                       <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#7c4831]/10 text-[#7c4831] font-bold">
                         Đang lọc: "{payrollStaffSearch}" ({filteredPayrollList.length}/{payrollList.length} nhân viên)
@@ -5949,13 +6041,27 @@ export default function AdminPortal() {
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2 flex-wrap">
+                  <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 sm:flex-wrap w-full sm:w-auto">
+                    {/* Nút Sắp xếp thứ tự (tối ưu cho Mobile) */}
+                    {payrollList.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={openPayrollReorderModal}
+                        disabled={payrollOrderSaving}
+                        className="px-3 py-2 sm:py-1.5 rounded-xl text-[11px] font-black uppercase flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-xs bg-amber-50 hover:bg-amber-100 text-[#7c4831] border border-[#7c4831]/25 disabled:opacity-50 active:scale-95"
+                        title="Sắp xếp thứ tự nhân sự trên bảng lương và file Excel"
+                      >
+                        <ArrowUpDown size={13} />
+                        <span>Sắp xếp</span>
+                      </button>
+                    )}
+
                     {/* Nút Xuất Excel */}
                     <button
                       type="button"
                       onClick={handleExportPayrollExcel}
                       disabled={isExportingPayrollExcel || payrollList.length === 0}
-                      className="px-2.5 py-1.5 sm:px-3 sm:py-1.5 rounded-xl text-[11px] font-black uppercase flex items-center gap-1.5 transition-all cursor-pointer shadow-xs bg-emerald-700 hover:bg-emerald-800 text-white disabled:opacity-50 active:scale-95"
+                      className="px-3 py-2 sm:py-1.5 rounded-xl text-[11px] font-black uppercase flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-xs bg-emerald-700 hover:bg-emerald-800 text-white disabled:opacity-50 active:scale-95"
                       title="Xuất và tải toàn bộ bảng lương tháng này ra file Excel (.xlsx)"
                     >
                       {isExportingPayrollExcel ? (
@@ -5976,7 +6082,7 @@ export default function AdminPortal() {
                       type="button"
                       onClick={() => handleExportPayrollImage("download")}
                       disabled={isExportingPayrollImage || payrollList.length === 0}
-                      className="px-2.5 py-1.5 sm:px-3 sm:py-1.5 rounded-xl text-[11px] font-black uppercase flex items-center gap-1.5 transition-all cursor-pointer shadow-xs bg-[#7c4831] hover:bg-[#5e3524] text-white disabled:opacity-50 active:scale-95"
+                      className="px-3 py-2 sm:py-1.5 rounded-xl text-[11px] font-black uppercase flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-xs bg-[#7c4831] hover:bg-[#5e3524] text-white disabled:opacity-50 active:scale-95"
                       title="Chụp toàn bộ bảng lương và tải file ảnh (.png)"
                     >
                       {isExportingPayrollImage ? (
@@ -5997,7 +6103,7 @@ export default function AdminPortal() {
                       type="button"
                       onClick={() => handleExportPayrollImage("copy")}
                       disabled={isExportingPayrollImage || payrollList.length === 0}
-                      className="px-2.5 py-1.5 sm:px-3 sm:py-1.5 rounded-xl text-[11px] font-black uppercase flex items-center gap-1.5 transition-all cursor-pointer shadow-xs bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50 active:scale-95"
+                      className="px-3 py-2 sm:py-1.5 rounded-xl text-[11px] font-black uppercase flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-xs bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50 active:scale-95"
                       title="Sao chép ảnh bảng lương vào bộ nhớ tạm để dán (Ctrl+V) ngay vào nhóm Zalo"
                     >
                       <Copy size={12} />
@@ -6008,7 +6114,7 @@ export default function AdminPortal() {
                       <button
                         type="button"
                         onClick={() => setPayrollStaffSearch("")}
-                        className="text-[11px] text-[#7c4831] font-bold hover:underline flex items-center gap-1 cursor-pointer ml-1"
+                        className="col-span-2 sm:col-span-1 text-[11px] text-[#7c4831] font-bold hover:underline flex items-center justify-center gap-1 cursor-pointer py-1 sm:ml-1"
                       >
                         <X size={12} /> Bỏ lọc ({filteredPayrollList.length})
                       </button>
@@ -6020,7 +6126,7 @@ export default function AdminPortal() {
                   <table className="w-full min-w-[800px] text-left text-xs border-collapse whitespace-nowrap">
                     <thead>
                       <tr className="bg-gray-50 text-[#7c4831] uppercase text-[9px] font-black tracking-wider border-b border-gray-150">
-                        <th className="p-4">Tên</th>
+                        <th className="p-3 sm:p-4 sticky left-0 z-10 bg-gray-50 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)] sm:shadow-none">Tên</th>
                         <th className="p-4">Số điện thoại</th>
                         <th className="p-4 text-right">Lương/giờ</th>
                         <th className="p-4 text-right">Giờ làm</th>
@@ -6051,16 +6157,77 @@ export default function AdminPortal() {
                           </td>
                         </tr>
                       ) : (
-                        filteredPayrollList.map((p: any) => {
+                        filteredPayrollList.map((p: any, idx: number) => {
                           const group = groupedAdjustments[p.userId] || groupedAdjustments[p.fullName] || {};
                           const totalBonus = group.totalBonus || p.totalBonus || 0;
                           const totalPenalty = group.totalPenalty || p.totalPenalty || 0;
                           const totalAdvance = group.totalAdvance || p.totalAdvance || 0;
                           const totalShiftAllowance = p.totalShiftAllowance || 0;
                           const finalAmount = (p.baseSalary || 0) + totalShiftAllowance + totalBonus - totalPenalty - totalAdvance;
+                          const canReorder = !payrollStaffSearch.trim() && payrollList.length > 1;
+                          const isDragged = draggedPayrollUserId === p.userId;
+                          const isDragOver = dragOverPayrollUserId === p.userId && draggedPayrollUserId !== p.userId;
                           return (
-                          <tr key={p.userId} className="hover:bg-gray-50/50 transition-colors">
-                            <td className="p-4 uppercase tracking-tight font-black">{p.fullName}</td>
+                          <tr
+                            key={p.userId}
+                            draggable={canReorder}
+                            onDragStart={e => {
+                              if (!canReorder) return;
+                              setDraggedPayrollUserId(p.userId);
+                              e.dataTransfer.effectAllowed = "move";
+                              e.dataTransfer.setData("text/plain", p.userId);
+                            }}
+                            onDragOver={e => {
+                              if (!canReorder) return;
+                              e.preventDefault();
+                              e.dataTransfer.dropEffect = "move";
+                              if (dragOverPayrollUserId !== p.userId) setDragOverPayrollUserId(p.userId);
+                            }}
+                            onDragLeave={() => {
+                              if (dragOverPayrollUserId === p.userId) setDragOverPayrollUserId(null);
+                            }}
+                            onDrop={e => {
+                              if (!canReorder) return;
+                              e.preventDefault();
+                              const sourceId = draggedPayrollUserId || e.dataTransfer.getData("text/plain");
+                              handleDropPayrollStaff(sourceId, p.userId);
+                            }}
+                            onDragEnd={() => {
+                              setDraggedPayrollUserId(null);
+                              setDragOverPayrollUserId(null);
+                            }}
+                            className={`transition-colors ${isDragged ? "opacity-40 bg-amber-50/60" : "hover:bg-gray-50/50"} ${isDragOver ? "border-t-2 border-t-[#7c4831] bg-[#7c4831]/5" : ""}`}
+                          >
+                            <td className="p-3 sm:p-4 uppercase tracking-tight font-black sticky left-0 z-10 bg-white shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)] sm:shadow-none">
+                              <div className="flex items-center gap-2">
+                                {canReorder && (
+                                  <div data-exclude-export="true" className="hidden sm:flex items-center gap-0.5 shrink-0">
+                                    <span className="text-gray-400 hover:text-[#7c4831] cursor-grab active:cursor-grabbing p-0.5" title="Kéo thả để đổi vị trí">
+                                      <GripVertical size={13} />
+                                    </span>
+                                    <button
+                                      type="button"
+                                      disabled={idx === 0}
+                                      onClick={() => movePayrollStaff(idx, -1)}
+                                      className="p-1 rounded hover:bg-[#7c4831]/10 text-[#7c4831] disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                                      title="Đưa lên trên"
+                                    >
+                                      <ArrowUp size={12} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={idx === filteredPayrollList.length - 1}
+                                      onClick={() => movePayrollStaff(idx, 1)}
+                                      className="p-1 rounded hover:bg-[#7c4831]/10 text-[#7c4831] disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer"
+                                      title="Đưa xuống dưới"
+                                    >
+                                      <ArrowDown size={12} />
+                                    </button>
+                                  </div>
+                                )}
+                                <span>{p.fullName}</span>
+                              </div>
+                            </td>
                             <td className="p-4 font-medium text-gray-500">{p.phoneNumber}</td>
                             <td className="p-4 text-right">{p.hourlyWage?.toLocaleString("vi-VN")}đ</td>
                             <td className="p-4 text-right">
@@ -6158,7 +6325,7 @@ export default function AdminPortal() {
                     {filteredPayrollList.length > 0 && (
                       <tfoot className="bg-gradient-to-r from-stone-100 to-amber-50/40 border-t-2 border-stone-300 font-bold text-xs text-[#4B3621]">
                         <tr>
-                          <td className="p-4 uppercase font-black text-[#7c4831]">
+                          <td className="p-3 sm:p-4 uppercase font-black text-[#7c4831] sticky left-0 z-10 bg-stone-100 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)] sm:shadow-none">
                             TỔNG CỘNG ({filteredPayrollList.length})
                           </td>
                           <td className="p-4 text-stone-400 font-semibold text-[11px]">—</td>
@@ -8344,12 +8511,12 @@ export default function AdminPortal() {
 
             {/* Staff Profile Edit Permissions Config */}
             <div className="card p-4 space-y-3 border border-gray-100 bg-white">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-gray-100 pb-3">
                 <div>
                   <h3 className="text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5 text-[#7c4831]">
                     <Settings size={14} className="text-[#7c4831]" /> Quyền Nhân Sự Tự Sửa Trên Profile
                   </h3>
-                  <p className="text-[10px] font-semibold text-gray-400 mt-0.5">
+                  <p className="text-[11px] sm:text-[10px] font-semibold text-gray-400 mt-0.5">
                     Chọn những thông tin nhân viên chi nhánh được phép tự chỉnh sửa tại mục Hồ sơ cá nhân
                   </p>
                 </div>
@@ -8357,51 +8524,51 @@ export default function AdminPortal() {
                   type="button"
                   disabled={savingProfilePerms}
                   onClick={handleSaveStaffProfilePerms}
-                  className="btn btn-primary py-1.5 px-3.5 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+                  className="btn btn-primary w-full sm:w-auto py-2.5 sm:py-1.5 px-4 text-xs sm:text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
                 >
-                  {savingProfilePerms ? <RefreshCw size={12} className="animate-spin" /> : "Lưu phân quyền"}
+                  {savingProfilePerms ? <RefreshCw size={13} className="animate-spin" /> : "Lưu phân quyền"}
                 </button>
               </div>
               {profilePermsSavedMsg && (
-                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold flex items-center gap-1.5">
+                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs sm:text-[11px] font-bold flex items-center gap-1.5">
                   <CheckCircle size={14} /> {profilePermsSavedMsg}
                 </div>
               )}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[#FAF9F6] border border-gray-150 hover:border-[#7c4831]/40 cursor-pointer select-none transition-all">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 sm:gap-3">
+                <label className="flex items-center sm:items-start gap-3 p-3.5 sm:p-3 rounded-xl bg-[#FAF9F6] border border-gray-150 hover:border-[#7c4831]/40 active:bg-amber-50/40 cursor-pointer select-none transition-all">
                   <input
                     type="checkbox"
                     checked={staffProfileEditPerms.fullName}
                     onChange={e => setStaffProfileEditPerms(prev => ({ ...prev, fullName: e.target.checked }))}
-                    className="mt-0.5 rounded text-[#7c4831] focus:ring-[#7c4831] w-4 h-4 cursor-pointer"
+                    className="sm:mt-0.5 rounded text-[#7c4831] focus:ring-[#7c4831] w-5 h-5 sm:w-4 sm:h-4 shrink-0 cursor-pointer"
                   />
                   <div>
                     <p className="text-xs font-extrabold text-[#4B3621]">Họ và tên</p>
-                    <p className="text-[10px] text-gray-500 font-medium mt-0.5">Cho phép nhân viên tự cập nhật họ tên hiển thị</p>
+                    <p className="text-[11px] sm:text-[10px] text-gray-500 font-medium mt-0.5">Cho phép nhân viên tự cập nhật họ tên hiển thị</p>
                   </div>
                 </label>
-                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[#FAF9F6] border border-gray-150 hover:border-[#7c4831]/40 cursor-pointer select-none transition-all">
+                <label className="flex items-center sm:items-start gap-3 p-3.5 sm:p-3 rounded-xl bg-[#FAF9F6] border border-gray-150 hover:border-[#7c4831]/40 active:bg-amber-50/40 cursor-pointer select-none transition-all">
                   <input
                     type="checkbox"
                     checked={staffProfileEditPerms.phoneNumber}
                     onChange={e => setStaffProfileEditPerms(prev => ({ ...prev, phoneNumber: e.target.checked }))}
-                    className="mt-0.5 rounded text-[#7c4831] focus:ring-[#7c4831] w-4 h-4 cursor-pointer"
+                    className="sm:mt-0.5 rounded text-[#7c4831] focus:ring-[#7c4831] w-5 h-5 sm:w-4 sm:h-4 shrink-0 cursor-pointer"
                   />
                   <div>
                     <p className="text-xs font-extrabold text-[#4B3621]">Số điện thoại</p>
-                    <p className="text-[10px] text-gray-500 font-medium mt-0.5">Cho phép nhân viên tự đổi SĐT đăng nhập (không trùng trong chi nhánh)</p>
+                    <p className="text-[11px] sm:text-[10px] text-gray-500 font-medium mt-0.5">Cho phép nhân viên tự đổi SĐT đăng nhập (không trùng trong chi nhánh)</p>
                   </div>
                 </label>
-                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[#FAF9F6] border border-gray-150 hover:border-[#7c4831]/40 cursor-pointer select-none transition-all">
+                <label className="flex items-center sm:items-start gap-3 p-3.5 sm:p-3 rounded-xl bg-[#FAF9F6] border border-gray-150 hover:border-[#7c4831]/40 active:bg-amber-50/40 cursor-pointer select-none transition-all">
                   <input
                     type="checkbox"
                     checked={staffProfileEditPerms.pin}
                     onChange={e => setStaffProfileEditPerms(prev => ({ ...prev, pin: e.target.checked }))}
-                    className="mt-0.5 rounded text-[#7c4831] focus:ring-[#7c4831] w-4 h-4 cursor-pointer"
+                    className="sm:mt-0.5 rounded text-[#7c4831] focus:ring-[#7c4831] w-5 h-5 sm:w-4 sm:h-4 shrink-0 cursor-pointer"
                   />
                   <div>
                     <p className="text-xs font-extrabold text-[#4B3621]">Thay đổi mã PIN cá nhân</p>
-                    <p className="text-[10px] text-gray-500 font-medium mt-0.5">Cho phép nhân viên tự đổi mã PIN 6 số trên trang Hồ sơ</p>
+                    <p className="text-[11px] sm:text-[10px] text-gray-500 font-medium mt-0.5">Cho phép nhân viên tự đổi mã PIN 6 số trên trang Hồ sơ</p>
                   </div>
                 </label>
               </div>
@@ -9235,6 +9402,191 @@ export default function AdminPortal() {
                     className="btn btn-secondary px-6 py-2 text-xs font-bold"
                   >
                     Đóng
+                  </button>
+                </div>
+              </div>
+            </div>
+          </ModalPortal>
+        )}
+
+        {/* Modal Sắp xếp thứ tự nhân sự trên Bảng lương (tối ưu cho Mobile Bottom Sheet) */}
+        {showPayrollReorderModal && (
+          <ModalPortal>
+            <div
+              className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs sm:p-4"
+              onClick={() => !payrollOrderSaving && setShowPayrollReorderModal(false)}
+            >
+              <div
+                className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-lg shadow-2xl border border-gray-100 flex flex-col max-h-[88vh] overflow-hidden"
+                onClick={e => e.stopPropagation()}
+              >
+                {/* Drag bar indicator on mobile */}
+                <div className="flex justify-center pt-2.5 pb-1 sm:hidden">
+                  <div className="w-10 h-1 rounded-full bg-gray-300" />
+                </div>
+
+                {/* Header */}
+                <div className="flex justify-between items-center border-b border-gray-100 px-4 sm:px-5 py-3.5 shrink-0 bg-white">
+                  <div>
+                    <h3 className="text-sm font-extrabold uppercase tracking-wider text-[#7c4831] flex items-center gap-1.5">
+                      <ArrowUpDown size={15} className="shrink-0" /> Sắp Xếp Thứ Tự Bảng Lương
+                    </h3>
+                    <p className="text-[11px] font-semibold text-gray-500 mt-0.5">
+                      Kéo biểu tượng ⋮⋮, chọn số thứ tự hoặc bấm ↑↓ • File Excel tự cập nhật theo thứ tự này
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={payrollOrderSaving}
+                    onClick={() => setShowPayrollReorderModal(false)}
+                    className="text-gray-400 hover:text-gray-700 hover:bg-gray-100 p-2 rounded-xl transition-all cursor-pointer shrink-0"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+
+                {/* Body: Vertical touch-friendly list */}
+                <div className="p-3 sm:p-4 overflow-y-auto flex-1 min-h-0 space-y-2 bg-[#FAF9F6]">
+                  {reorderDraftList.map((item: any, idx: number) => {
+                    const isTouchDragged = touchDragIdx === idx;
+                    const isTouchOver = touchOverIdx === idx && touchDragIdx !== null && touchDragIdx !== idx;
+                    return (
+                      <div
+                        key={item.userId}
+                        data-reorder-idx={idx}
+                        draggable
+                        onDragStart={e => {
+                          setTouchDragIdx(idx);
+                          e.dataTransfer.effectAllowed = "move";
+                        }}
+                        onDragOver={e => {
+                          e.preventDefault();
+                          if (touchOverIdx !== idx) setTouchOverIdx(idx);
+                        }}
+                        onDrop={e => {
+                          e.preventDefault();
+                          if (touchDragIdx !== null && touchDragIdx !== idx) {
+                            moveDraftPayrollStaff(touchDragIdx, idx);
+                          }
+                          setTouchDragIdx(null);
+                          setTouchOverIdx(null);
+                        }}
+                        onDragEnd={() => {
+                          setTouchDragIdx(null);
+                          setTouchOverIdx(null);
+                        }}
+                        className={`flex items-center gap-2.5 p-2.5 sm:p-3 rounded-2xl bg-white border transition-all select-none ${
+                          isTouchDragged
+                            ? "opacity-60 border-[#7c4831] shadow-md scale-[1.01]"
+                            : isTouchOver
+                            ? "border-t-2 border-t-[#7c4831] border-[#7c4831]/40 bg-amber-50/40"
+                            : "border-gray-200/80 shadow-2xs"
+                        }`}
+                      >
+                        {/* Touch + Mouse drag handle */}
+                        <div
+                          className="w-9 h-9 flex items-center justify-center rounded-xl text-gray-400 hover:text-[#7c4831] hover:bg-amber-50 touch-none cursor-grab active:cursor-grabbing shrink-0"
+                          title="Giữ và kéo để đổi vị trí"
+                          onTouchStart={() => {
+                            setTouchDragIdx(idx);
+                            setTouchOverIdx(idx);
+                          }}
+                          onTouchMove={e => {
+                            if (touchDragIdx === null) return;
+                            const touch = e.touches[0];
+                            if (!touch) return;
+                            const el = document.elementFromPoint(touch.clientX, touch.clientY)?.closest("[data-reorder-idx]") as HTMLElement | null;
+                            if (el) {
+                              const over = Number(el.getAttribute("data-reorder-idx"));
+                              if (!isNaN(over) && over !== touchOverIdx) {
+                                setTouchOverIdx(over);
+                              }
+                            }
+                          }}
+                          onTouchEnd={() => {
+                            if (touchDragIdx !== null && touchOverIdx !== null && touchDragIdx !== touchOverIdx) {
+                              moveDraftPayrollStaff(touchDragIdx, touchOverIdx);
+                            }
+                            setTouchDragIdx(null);
+                            setTouchOverIdx(null);
+                          }}
+                        >
+                          <GripVertical size={18} />
+                        </div>
+
+                        {/* Quick position jump dropdown (1 tap on mobile) */}
+                        <select
+                          aria-label={`Vị trí của ${item.fullName}`}
+                          value={idx}
+                          onChange={e => moveDraftPayrollStaff(idx, Number(e.target.value))}
+                          className="h-9 px-2 rounded-xl bg-[#FAF9F6] border border-gray-200 text-xs font-black text-[#7c4831] shrink-0 cursor-pointer"
+                        >
+                          {reorderDraftList.map((_: any, pos: number) => (
+                            <option key={pos} value={pos}>
+                              #{pos + 1}
+                            </option>
+                          ))}
+                        </select>
+
+                        {/* Staff info */}
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs sm:text-sm font-black text-[#4B3621] uppercase truncate">{item.fullName}</p>
+                          <p className="text-[11px] font-semibold text-gray-400 truncate">{item.phoneNumber}</p>
+                        </div>
+
+                        {/* Large thumb-friendly Up / Down buttons */}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => moveDraftPayrollStaff(idx, idx - 1)}
+                            className="w-9 h-9 rounded-xl bg-[#FAF9F6] border border-gray-200 hover:border-[#7c4831] hover:bg-amber-50 text-[#7c4831] flex items-center justify-center disabled:opacity-25 disabled:cursor-not-allowed active:scale-90 transition-all cursor-pointer"
+                            title="Đưa lên"
+                          >
+                            <ArrowUp size={16} />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === reorderDraftList.length - 1}
+                            onClick={() => moveDraftPayrollStaff(idx, idx + 1)}
+                            className="w-9 h-9 rounded-xl bg-[#FAF9F6] border border-gray-200 hover:border-[#7c4831] hover:bg-amber-50 text-[#7c4831] flex items-center justify-center disabled:opacity-25 disabled:cursor-not-allowed active:scale-90 transition-all cursor-pointer"
+                            title="Đưa xuống"
+                          >
+                            <ArrowDown size={16} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Sticky Footer */}
+                <div className="p-3.5 sm:px-5 bg-white border-t border-gray-100 flex items-center gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={payrollOrderSaving}
+                    onClick={() => setShowPayrollReorderModal(false)}
+                    className="btn btn-ghost flex-1 py-3 text-xs font-bold border border-gray-200 rounded-xl cursor-pointer"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="button"
+                    disabled={payrollOrderSaving}
+                    onClick={handleSaveReorderModal}
+                    className="btn btn-primary flex-[2] py-3 text-xs font-extrabold uppercase tracking-wider rounded-xl flex items-center justify-center gap-1.5 cursor-pointer active:scale-98"
+                  >
+                    {payrollOrderSaving ? (
+                      <>
+                        <RefreshCw size={14} className="animate-spin" />
+                        <span>Đang lưu...</span>
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle size={14} />
+                        <span>Lưu thứ tự ({reorderDraftList.length})</span>
+                      </>
+                    )}
                   </button>
                 </div>
               </div>
