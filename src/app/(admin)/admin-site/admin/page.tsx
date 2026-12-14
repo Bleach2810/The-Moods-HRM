@@ -484,7 +484,7 @@ export default function AdminPortal() {
   const [scheduleZoom, setScheduleZoom] = useState<number>(100);
   const [detailZoom, setDetailZoom] = useState<number>(100);
 
-  const [editingCell, setEditingCell] = useState<{ userId: string; userName: string; date: string; dateLabel: string } | null>(null);
+  const [editingCell, setEditingCell] = useState<{ scheduleId?: string; userId: string; userName: string; date: string; dateLabel: string } | null>(null);
   const [cellIsOff, setCellIsOff] = useState(false);
   const [cellIsSecurity, setCellIsSecurity] = useState(false);
   const [cellIsNightShift, setCellIsNightShift] = useState(false);
@@ -2739,10 +2739,12 @@ export default function AdminPortal() {
     const handleQuickSaveCell = async () => {
       if (!editingCell) return;
       try {
-        const { userId, date } = editingCell;
+        const { scheduleId, userId, date } = editingCell;
 
-        // Find existing schedule for this user on this date
-        const existing = weekScheds.find((s: any) => s.userId === userId && s.date === date);
+        // Find exact schedule by scheduleId when editing/deleting an existing shift
+        const existing = scheduleId
+          ? weekScheds.find((s: any) => s.id === scheduleId)
+          : weekScheds.find((s: any) => s.userId === userId && s.date === date);
 
         if (cellIsOff) {
           // If marked OFF, delete existing schedule
@@ -3284,6 +3286,7 @@ export default function AdminPortal() {
                                             key={sched.id}
                                             onClick={() => {
                                               setEditingCell({
+                                                scheduleId: sched.id,
                                                 userId: sched.userId,
                                                 userName: s.fullName,
                                                 date: day.dateStr,
@@ -3560,6 +3563,7 @@ export default function AdminPortal() {
                               key={day.dateStr}
                               onClick={() => {
                                 setEditingCell({
+                                  scheduleId: sched?.id,
                                   userId: staff.id,
                                   userName: staff.fullName,
                                   date: day.dateStr,
@@ -3801,6 +3805,7 @@ export default function AdminPortal() {
                                             type="button"
                                             onClick={() => {
                                               setEditingCell({
+                                                scheduleId: s.id,
                                                 userId: s.userId,
                                                 userName: s.staffName || staff?.fullName || "Nhân viên",
                                                 date: selectedDayDetail,
