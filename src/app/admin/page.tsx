@@ -906,6 +906,9 @@ export default function AdminPortal() {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
   });
+  const [monthlyPayrollPayouts, setMonthlyPayrollPayouts] = useState<Record<string, Record<string, { paid: boolean; paidAt: string; amount: number; paidBy: string; userName?: string }>>>({});
+  const [payrollPayoutSavingUserId, setPayrollPayoutSavingUserId] = useState<string | null>(null);
+  const [payrollPayoutMsg, setPayrollPayoutMsg] = useState<string | null>(null);
 
   // Dynamic Penalties/Configs
   const [latePenaltyRule, setLatePenaltyRule] = useState("10:-50000,20:-100000,30:-200000");
@@ -1409,6 +1412,19 @@ export default function AdminPortal() {
         } else {
           setStaffWagePeriodsList([]);
         }
+
+        // Monthly Payroll Payouts (Trạng thái đã lĩnh lương theo tháng)
+        const payoutsVal = data.find((c: any) => c.configKey === "MonthlyPayrollPayouts")?.configValue;
+        if (payoutsVal) {
+          try {
+            const parsedPayouts = JSON.parse(payoutsVal);
+            setMonthlyPayrollPayouts(parsedPayouts && typeof parsedPayouts === "object" && !Array.isArray(parsedPayouts) ? parsedPayouts : {});
+          } catch {
+            setMonthlyPayrollPayouts({});
+          }
+        } else {
+          setMonthlyPayrollPayouts({});
+        }
       }
     } catch (err) {
       console.error(err);
@@ -1492,6 +1508,96 @@ export default function AdminPortal() {
     nextList.splice(targetIndex, 0, moved);
     setPayrollList(nextList);
     savePayrollStaffOrder(nextList);
+  };
+
+  const getActivePayrollMonthKey = () => {
+    if (payrollSelectedMonth && /^\d{4}-\d{2}$/.test(payrollSelectedMonth)) {
+      return payrollSelectedMonth;
+    }
+    if (payrollFromDate && payrollFromDate.length >= 7) {
+      return payrollFromDate.slice(0, 7);
+    }
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  };
+
+  const formatShortPaidDate = (iso?: string) => {
+    if (!iso) return "";
+    try {
+      const d = new Date(iso);
+      const day = String(d.getDate()).padStart(2, "0");
+      const month = String(d.getMonth() + 1).padStart(2, "0");
+      return `${day}/${month}`;
+    } catch {
+      return "";
+    }
+  };
+
+  const handleToggleMonthlyPayout = async (emp: any, amount: number) => {
+    const monthKey = getActivePayrollMonthKey();
+    const [yStr, mStr] = monthKey.split("-");
+    const monthLabel = mStr && yStr ? `${mStr}/${yStr}` : monthKey;
+    const currentMonthMap = monthlyPayrollPayouts[monthKey] || {};
+    const existing = currentMonthMap[emp.userId];
+    const isCurrentlyPaid = !!existing?.paid;
+
+    if (isCurrentlyPaid) {
+      if (!confirm(`Hủy trạng thái đã lĩnh lương tháng ${monthLabel} của nhân viên ${emp.fullName}?`)) {
+        return;
+      }
+    }
+
+    setPayrollPayoutSavingUserId(emp.userId);
+    setPayrollPayoutMsg(null);
+
+    const nextMonthMap = { ...currentMonthMap };
+    if (isCurrentlyPaid) {
+      delete nextMonthMap[emp.userId];
+    } else {
+      nextMonthMap[emp.userId] = {
+        paid: true,
+        paidAt: new Date().toISOString(),
+        amount: Math.round(amount || 0),
+        paidBy: activeStaff?.name || "Admin",
+        userName: emp.fullName || ""
+      };
+    }
+
+    const nextAll = {
+      ...monthlyPayrollPayouts,
+      [monthKey]: nextMonthMap
+    };
+
+    try {
+      const res = await fetch(`${getApiBaseUrl()}/api/attendance/config?locationId=${activeLocation?.id || "govap-branch"}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify([
+          {
+            configKey: "MonthlyPayrollPayouts",
+            configValue: JSON.stringify(nextAll),
+            description: "Trạng thái đã lĩnh lương theo từng tháng của nhân viên (JSON)"
+          }
+        ])
+      });
+
+      if (res.ok) {
+        setMonthlyPayrollPayouts(nextAll);
+        setPayrollPayoutMsg(
+          isCurrentlyPaid
+            ? `Đã hủy đánh dấu lĩnh lương T${monthLabel}: ${emp.fullName}`
+            : `✓ Đã ghi nhận lĩnh lương T${monthLabel}: ${emp.fullName}`
+        );
+        setTimeout(() => setPayrollPayoutMsg(null), 3000);
+      } else {
+        alert("Lưu trạng thái lĩnh lương thất bại! Vui lòng thử lại.");
+      }
+    } catch (err) {
+      console.error("Lỗi lưu trạng thái lĩnh lương:", err);
+      alert("Lỗi kết nối khi lưu trạng thái lĩnh lương!");
+    } finally {
+      setPayrollPayoutSavingUserId(null);
+    }
   };
 
   const handleDropPayrollStaff = (sourceUserId: string, targetUserId: string) => {
@@ -5018,16 +5124,22 @@ export default function AdminPortal() {
                   <th className="px-6 py-4 text-right text-red-600">Phạt</th>
                   <th className="px-6 py-4 text-right text-amber-700">Tạm ứng</th>
                   <th className="px-6 py-4 text-right font-black text-[#7c4831]">Thực nhận</th>
+                  <th className="px-6 py-4 text-center font-black text-[#7c4831]">Lĩnh lương (T{getActivePayrollMonthKey().split("-")[1]})</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 font-semibold text-[#4B3621]">
                 {payrollList.length === 0 ? (
                   <tr>
-                    <td colSpan={10} className="p-8 text-center text-gray-400 italic">Không có dữ liệu tính lương trong khoảng thời gian này. Bấm nút "Tính Lương" để tải dữ liệu.</td>
+                    <td colSpan={11} className="p-8 text-center text-gray-400 italic">Không có dữ liệu tính lương trong khoảng thời gian này. Bấm nút "Tính Lương" để tải dữ liệu.</td>
                   </tr>
                 ) : (
-                  payrollList.map((p: any) => (
-                    <tr key={p.userId} className="hover:bg-gray-50/50 transition-colors">
+                  payrollList.map((p: any) => {
+                    const activeMonthKey = getActivePayrollMonthKey();
+                    const payoutInfo = monthlyPayrollPayouts[activeMonthKey]?.[p.userId];
+                    const isPaid = !!payoutInfo?.paid;
+                    const isSavingPayout = payrollPayoutSavingUserId === p.userId;
+                    return (
+                    <tr key={p.userId} className={`transition-colors ${isPaid ? "bg-emerald-50/30 hover:bg-emerald-50/50" : "hover:bg-gray-50/50"}`}>
                       <td className="p-4 uppercase tracking-tight font-black">{p.fullName}</td>
                       <td className="p-4  font-medium text-gray-500">{p.phoneNumber}</td>
                       <td className="p-4 text-right ">{p.hourlyWage?.toLocaleString("vi-VN")}đ</td>
@@ -5115,8 +5227,32 @@ export default function AdminPortal() {
                         </div>
                       </td>
                       <td className="p-4 text-right  font-black text-sm text-[#7c4831] bg-[#7c4831]/5">{p.finalAmount?.toLocaleString("vi-VN")}đ</td>
+                      <td className="p-4 text-center">
+                        <button
+                          type="button"
+                          disabled={isSavingPayout}
+                          onClick={() => handleToggleMonthlyPayout(p, p.finalAmount || 0)}
+                          className={`inline-flex flex-col items-center justify-center px-2.5 py-1.5 rounded-xl text-[10px] font-black uppercase border transition-all cursor-pointer disabled:opacity-50 min-w-[88px] ${
+                            isPaid
+                              ? "bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700 shadow-xs"
+                              : "bg-white text-amber-800 border-amber-300 hover:bg-amber-50"
+                          }`}
+                          title={isPaid ? `Đã lĩnh ngày ${formatShortPaidDate(payoutInfo?.paidAt)} (${payoutInfo?.paidBy || "Admin"}). Bấm để hủy.` : "Bấm để đánh dấu đã lĩnh lương tháng này"}
+                        >
+                          {isSavingPayout ? (
+                            <span className="flex items-center gap-1"><RefreshCw size={10} className="animate-spin" /> Lưu...</span>
+                          ) : isPaid ? (
+                            <>
+                              <span className="flex items-center gap-1"><Check size={11} /> Đã lĩnh</span>
+                              {payoutInfo?.paidAt && <span className="text-[8.5px] font-semibold opacity-90">{formatShortPaidDate(payoutInfo.paidAt)}</span>}
+                            </>
+                          ) : (
+                            <span>Chưa lĩnh</span>
+                          )}
+                        </button>
+                      </td>
                     </tr>
-                  ))
+                  );})
                 )}
               </tbody>
             </table>
@@ -6029,6 +6165,26 @@ export default function AdminPortal() {
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-xs font-extrabold uppercase tracking-wider text-[#7c4831]">Bảng lương chi nhánh</span>
                     <span className="text-[10px] font-semibold text-gray-500">Đơn vị: VNĐ</span>
+                    {filteredPayrollList.length > 0 && (() => {
+                      const activeMk = getActivePayrollMonthKey();
+                      const [yy, mm] = activeMk.split("-");
+                      const mMap = monthlyPayrollPayouts[activeMk] || {};
+                      const paidCount = filteredPayrollList.filter((emp: any) => !!mMap[emp.userId]?.paid).length;
+                      return (
+                        <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold flex items-center gap-1 border ${
+                          paidCount === filteredPayrollList.length
+                            ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                            : "bg-amber-50 border-amber-200 text-amber-800"
+                        }`}>
+                          <CheckCircle size={10} /> Đã lĩnh: {paidCount}/{filteredPayrollList.length} NV (T{mm}/{yy})
+                        </span>
+                      );
+                    })()}
+                    {payrollPayoutMsg && (
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-600 text-white font-bold flex items-center gap-1">
+                        {payrollPayoutMsg}
+                      </span>
+                    )}
                     {payrollOrderSaving && (
                       <span className="text-[10px] px-2 py-0.5 rounded-full bg-stone-100 text-stone-600 font-bold flex items-center gap-1">
                         <RefreshCw size={10} className="animate-spin" /> Đang lưu thứ tự...
@@ -6141,16 +6297,17 @@ export default function AdminPortal() {
                         <th className="p-4 text-right text-red-600">Phạt</th>
                         <th className="p-4 text-right text-amber-700">Tạm ứng</th>
                         <th className="p-4 text-right font-black text-[#7c4831]">Thực nhận</th>
+                        <th className="p-4 text-center font-black text-[#7c4831]">Lĩnh lương (T{getActivePayrollMonthKey().split("-")[1]})</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100 font-semibold text-[#4B3621]">
                       {payrollList.length === 0 ? (
                         <tr>
-                          <td colSpan={10} className="p-8 text-center text-gray-400 italic">Không có dữ liệu tính lương trong khoảng thời gian này. Bấm nút "Tính Lương" để tải dữ liệu.</td>
+                          <td colSpan={11} className="p-8 text-center text-gray-400 italic">Không có dữ liệu tính lương trong khoảng thời gian này. Bấm nút "Tính Lương" để tải dữ liệu.</td>
                         </tr>
                       ) : filteredPayrollList.length === 0 ? (
                         <tr>
-                          <td colSpan={10} className="p-8 text-center text-gray-400 italic">
+                          <td colSpan={11} className="p-8 text-center text-gray-400 italic">
                             Không tìm thấy nhân viên nào khớp với từ khóa "{payrollStaffSearch}".{" "}
                             <button
                               type="button"
@@ -6172,6 +6329,10 @@ export default function AdminPortal() {
                           const canReorder = !payrollStaffSearch.trim() && payrollList.length > 1;
                           const isDragged = draggedPayrollUserId === p.userId;
                           const isDragOver = dragOverPayrollUserId === p.userId && draggedPayrollUserId !== p.userId;
+                          const activeMonthKey = getActivePayrollMonthKey();
+                          const payoutInfo = monthlyPayrollPayouts[activeMonthKey]?.[p.userId];
+                          const isPaid = !!payoutInfo?.paid;
+                          const isSavingPayout = payrollPayoutSavingUserId === p.userId;
                           return (
                           <tr
                             key={p.userId}
@@ -6201,9 +6362,9 @@ export default function AdminPortal() {
                               setDraggedPayrollUserId(null);
                               setDragOverPayrollUserId(null);
                             }}
-                            className={`transition-colors ${isDragged ? "opacity-40 bg-amber-50/60" : "hover:bg-gray-50/50"} ${isDragOver ? "border-t-2 border-t-[#7c4831] bg-[#7c4831]/5" : ""}`}
+                            className={`transition-colors ${isDragged ? "opacity-40 bg-amber-50/60" : isPaid ? "bg-emerald-50/25 hover:bg-emerald-50/45" : "hover:bg-gray-50/50"} ${isDragOver ? "border-t-2 border-t-[#7c4831] bg-[#7c4831]/5" : ""}`}
                           >
-                            <td className="p-3 sm:p-4 uppercase tracking-tight font-black sticky left-0 z-10 bg-white shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)] sm:shadow-none">
+                            <td className={`p-3 sm:p-4 uppercase tracking-tight font-black sticky left-0 z-10 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)] sm:shadow-none ${isPaid ? "bg-emerald-50/90" : "bg-white"}`}>
                               <div className="flex items-center gap-2">
                                 {canReorder && (
                                   <div data-exclude-export="true" className="hidden sm:flex items-center gap-0.5 shrink-0">
@@ -6323,6 +6484,32 @@ export default function AdminPortal() {
                               </div>
                             </td>
                             <td className="p-4 text-right font-black text-sm text-[#7c4831] bg-[#7c4831]/5">{finalAmount.toLocaleString("vi-VN")}đ</td>
+                            <td className="p-3 text-center">
+                              <button
+                                type="button"
+                                disabled={isSavingPayout}
+                                onClick={() => handleToggleMonthlyPayout(p, finalAmount)}
+                                className={`inline-flex flex-col items-center justify-center px-2.5 py-1.5 rounded-xl text-[10px] font-black uppercase border transition-all cursor-pointer disabled:opacity-50 min-w-[88px] active:scale-95 ${
+                                  isPaid
+                                    ? "bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700 shadow-xs"
+                                    : "bg-white text-amber-800 border-amber-300 hover:bg-amber-50"
+                                }`}
+                                title={isPaid ? `Đã lĩnh ngày ${formatShortPaidDate(payoutInfo?.paidAt)} (${payoutInfo?.paidBy || "Admin"}). Bấm để hủy.` : "Bấm để đánh dấu đã lĩnh lương tháng này"}
+                              >
+                                {isSavingPayout ? (
+                                  <span className="flex items-center gap-1"><RefreshCw size={10} className="animate-spin" /> Lưu...</span>
+                                ) : isPaid ? (
+                                  <>
+                                    <span className="flex items-center gap-1"><Check size={11} /> Đã lĩnh</span>
+                                    {payoutInfo?.paidAt && (
+                                      <span className="text-[8.5px] font-semibold opacity-90">{formatShortPaidDate(payoutInfo.paidAt)}</span>
+                                    )}
+                                  </>
+                                ) : (
+                                  <span>Chưa lĩnh</span>
+                                )}
+                              </button>
+                            </td>
                           </tr>
                         )})
                       )}
@@ -6343,6 +6530,14 @@ export default function AdminPortal() {
                           <td className="p-4 text-right font-black text-amber-700">-{sumAdvance.toLocaleString("vi-VN")}đ</td>
                           <td className="p-4 text-right font-black text-sm text-[#7c4831] bg-[#7c4831]/10">
                             {sumFinal.toLocaleString("vi-VN")}đ
+                          </td>
+                          <td className="p-3 text-center font-black text-[11px] text-emerald-700 bg-emerald-50/50">
+                            {(() => {
+                              const activeMk = getActivePayrollMonthKey();
+                              const mMap = monthlyPayrollPayouts[activeMk] || {};
+                              const paidCount = filteredPayrollList.filter((emp: any) => !!mMap[emp.userId]?.paid).length;
+                              return `${paidCount}/${filteredPayrollList.length} đã lĩnh`;
+                            })()}
                           </td>
                         </tr>
                       </tfoot>
