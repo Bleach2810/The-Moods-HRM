@@ -8,6 +8,7 @@ import Link from "next/link";
 import PullToRefresh from "@/components/PullToRefresh";
 import ModalPortal from "@/components/ModalPortal";
 import { isWebAuthnSupported } from "@/utils/biometrics";
+import { clearAuthSessionCookie, setAuthSessionCookie } from "@/utils/authCookie";
 
 const parseTimeToFloat = (timeStr: string) => {
   if (!timeStr) return 0;
@@ -515,8 +516,48 @@ export default function AdminPortal() {
   const [manualSubmitting, setManualSubmitting] = useState(false);
   const [manualLogMode, setManualLogMode] = useState<"schedule" | "attendance">("schedule");
 
+  const [isAuthChecking, setIsAuthChecking] = useState(true);
   const [adminAllowedLocations, setAdminAllowedLocations] = useState<Array<{ userId: string; locationId: string; locationName: string; brandId: string; roleId: number }>>([]);
   const [showBranchSwitcher, setShowBranchSwitcher] = useState(false);
+
+  // Kiểm tra phiên đăng nhập và phân quyền Admin (RoleId 1 hoặc 2)
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const storedUser = localStorage.getItem("moods_auth_user");
+    const storedStaff = localStorage.getItem("moods_active_staff");
+
+    if (!storedUser && !storedStaff) {
+      clearAuthSessionCookie();
+      window.location.href = "/";
+      return;
+    }
+
+    let roleId = 3;
+    let userId = "";
+    let locationId = "";
+    try {
+      if (storedUser) {
+        const parsed = JSON.parse(storedUser);
+        roleId = Number(parsed.RoleId || parsed.roleId) || roleId;
+        userId = parsed.Id || parsed.id || userId;
+        locationId = parsed.LocationId || parsed.locationId || locationId;
+      }
+      if (storedStaff) {
+        const parsed = JSON.parse(storedStaff);
+        if (parsed.roleId) roleId = Number(parsed.roleId) || roleId;
+        if (!userId && parsed.id) userId = parsed.id;
+        if (!locationId && parsed.locationId) locationId = parsed.locationId;
+      }
+    } catch {}
+
+    if (roleId !== 1 && roleId !== 2) {
+      window.location.href = "/staff";
+      return;
+    }
+
+    setAuthSessionCookie({ userId: userId || "st-2", roleId, locationId });
+    setIsAuthChecking(false);
+  }, []);
 
   // Tải danh sách chi nhánh mà tài khoản Admin được phân quyền quản lý
   React.useEffect(() => {
@@ -1237,6 +1278,7 @@ export default function AdminPortal() {
       localStorage.removeItem("moods_active_staff");
       localStorage.removeItem("moods_auth_user");
     }
+    clearAuthSessionCookie();
     window.location.href = "/";
   };
 
@@ -8787,6 +8829,17 @@ export default function AdminPortal() {
       default: return DashView();
     }
   };
+
+  if (isAuthChecking) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#FAF9F6] text-[#7c4831]">
+        <div className="flex flex-col items-center gap-3">
+          <RefreshCw size={24} className="animate-spin" />
+          <span className="text-xs font-extrabold uppercase tracking-wider">Đang xác thực quyền quản trị...</span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen  text-[#4B3621] relative overflow-hidden font-sans">

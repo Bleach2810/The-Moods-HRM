@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Coffee, ChevronRight, RefreshCw, AlertTriangle, Info } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { getRpId, isWebAuthnSupported, parseBiometricKeys, isInAppBrowser, IN_APP_BROWSER_WARNING } from "@/utils/biometrics";
+import { setAuthSessionCookie } from "@/utils/authCookie";
 
 export default function LandingPage() {
   const router = useRouter();
@@ -67,7 +68,12 @@ export default function LandingPage() {
       if (storedStaffStr) {
         try {
           const storedStaff = JSON.parse(storedStaffStr);
-          const rId = storedStaff.roleId;
+          const rId = Number(storedStaff.roleId) || 3;
+          setAuthSessionCookie({
+            userId: storedStaff.id || "staff",
+            roleId: rId,
+            locationId: storedStaff.locationId || "",
+          });
           if (rId === 1) {
             window.location.href = "/super-admin";
           } else if (rId === 2) {
@@ -193,6 +199,11 @@ export default function LandingPage() {
             locationName: adminLocName
           };
           localStorage.setItem("moods_active_staff", JSON.stringify(activeStaffData));
+          setAuthSessionCookie({
+            userId: activeStaffData.id,
+            roleId: activeStaffData.roleId,
+            locationId: activeStaffData.locationId,
+          });
         }
 
         // Khóa admin vào đúng chi nhánh được tạo
@@ -431,6 +442,11 @@ export default function LandingPage() {
               alert("Xác thực sinh trắc học thành công!");
               if (typeof window !== "undefined") {
                 localStorage.setItem("moods_active_staff", JSON.stringify(finalStaffData));
+                setAuthSessionCookie({
+                  userId: finalStaffData.id,
+                  roleId: finalStaffData.roleId,
+                  locationId: finalStaffData.locationId,
+                });
               }
               if (finalStaffData.locationId && locations?.length > 0) {
                 const loc = locations.find((l: any) => l.id === finalStaffData.locationId);
@@ -450,6 +466,11 @@ export default function LandingPage() {
         alert("Xác thực sinh trắc học thành công!");
         if (typeof window !== "undefined") {
           localStorage.setItem("moods_active_staff", JSON.stringify(activeStaffData));
+          setAuthSessionCookie({
+            userId: activeStaffData.id,
+            roleId: activeStaffData.roleId,
+            locationId: activeStaffData.locationId,
+          });
         }
         window.location.href = destRoute;
       }
@@ -553,6 +574,11 @@ export default function LandingPage() {
           alert("Mã PIN chính xác! Đang đăng nhập...");
           if (typeof window !== "undefined") {
             localStorage.setItem("moods_active_staff", JSON.stringify(finalStaffData));
+            setAuthSessionCookie({
+              userId: finalStaffData.id,
+              roleId: finalStaffData.roleId,
+              locationId: finalStaffData.locationId,
+            });
           }
           if (finalStaffData.locationId && locations?.length > 0) {
             const loc = locations.find((l: any) => l.id === finalStaffData.locationId);
@@ -586,6 +612,11 @@ export default function LandingPage() {
         alert("Mã PIN chính xác (Chế độ ngoại tuyến)! Đang đăng nhập...");
         if (typeof window !== "undefined") {
           localStorage.setItem("moods_active_staff", JSON.stringify(activeStaffData));
+          setAuthSessionCookie({
+            userId: activeStaffData.id,
+            roleId: activeStaffData.roleId,
+            locationId: activeStaffData.locationId,
+          });
         }
 
         const bioEnabled = localStorage.getItem(`moods_bio_${identifier.trim()}`) === "enabled";

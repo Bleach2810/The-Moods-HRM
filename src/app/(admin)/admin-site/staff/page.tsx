@@ -7,6 +7,7 @@ import Link from "next/link";
 import PullToRefresh from "@/components/PullToRefresh";
 import WheelPicker from "@/components/WheelPicker";
 import { useRouter } from "next/navigation";
+import { clearAuthSessionCookie } from "@/utils/authCookie";
 
 const LiveClock = () => {
   const [time, setTime] = useState("");
@@ -485,7 +486,9 @@ export default function StaffPortal() {
   const handleLogout = () => {
     if (typeof window !== "undefined") {
       localStorage.removeItem("moods_active_staff");
+      localStorage.removeItem("moods_auth_user");
     }
+    clearAuthSessionCookie();
     logoutStaff?.();
     window.location.href = "/";
   };

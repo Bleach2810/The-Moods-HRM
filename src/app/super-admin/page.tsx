@@ -6,6 +6,7 @@ import { LayoutDashboard, Building2, CreditCard, Power, ArrowLeft, Menu, X, Plus
 import Link from "next/link";
 import PullToRefresh from "@/components/PullToRefresh";
 import { useRouter } from "next/navigation";
+import { clearAuthSessionCookie, setAuthSessionCookie } from "@/utils/authCookie";
 
 export default function SuperAdminPortal() {
   const { brands, locations, invoices, toggleTenantStatus, paySubscription, createBrand, createLocation, notifications, markNotificationAsRead, subscribeUserToPush, showPushNotificationPrompt, setShowPushNotificationPrompt } = useApp() as any;
@@ -88,19 +89,27 @@ export default function SuperAdminPortal() {
       const storedStaff = localStorage.getItem("moods_active_staff");
 
       if (!storedUser && !storedStaff) {
+        clearAuthSessionCookie();
         router.push("/");
         return;
       }
 
       let roleId = 3;
+      let userId = "";
+      let locationId = "";
       if (storedUser) {
         try {
           const parsed = JSON.parse(storedUser);
-          roleId = parsed.RoleId || parsed.roleId || 3;
+          roleId = Number(parsed.RoleId || parsed.roleId) || 3;
+          userId = parsed.Id || parsed.id || "st-1";
+          locationId = parsed.LocationId || parsed.locationId || "";
         } catch (e) {}
       } else if (storedStaff) {
         try {
-          roleId = JSON.parse(storedStaff).roleId || 3;
+          const parsed = JSON.parse(storedStaff);
+          roleId = Number(parsed.roleId) || 3;
+          userId = parsed.id || "st-1";
+          locationId = parsed.locationId || "";
         } catch (e) {}
       }
 
@@ -109,6 +118,7 @@ export default function SuperAdminPortal() {
         return;
       }
 
+      setAuthSessionCookie({ userId: userId || "st-1", roleId: 1, locationId });
       setIsAuthChecking(false);
     }
     if (page === "staff") {
@@ -225,6 +235,7 @@ export default function SuperAdminPortal() {
       localStorage.removeItem("moods_active_staff");
       localStorage.removeItem("moods_auth_user");
     }
+    clearAuthSessionCookie();
     window.location.href = "/";
   };
 

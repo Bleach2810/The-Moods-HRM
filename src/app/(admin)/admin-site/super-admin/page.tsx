@@ -6,6 +6,7 @@ import { LayoutDashboard, Building2, CreditCard, Power, ArrowLeft, Menu, X, Plus
 import Link from "next/link";
 import PullToRefresh from "@/components/PullToRefresh";
 import { useRouter } from "next/navigation";
+import { clearAuthSessionCookie, setAuthSessionCookie } from "@/utils/authCookie";
 
 export default function SuperAdminPortal() {
   const { brands, locations, invoices, toggleTenantStatus, paySubscription, createBrand, createLocation, notifications, markNotificationAsRead, subscribeUserToPush, showPushNotificationPrompt, setShowPushNotificationPrompt } = useApp() as any;
@@ -23,10 +24,36 @@ export default function SuperAdminPortal() {
       const storedStaff = localStorage.getItem("moods_active_staff");
 
       if (!storedUser && !storedStaff) {
-        // ChÆ°a Ä‘Äƒng nháº­p, Ä‘Ã¡ vÄƒng ra trang chá»§ (login)
+        clearAuthSessionCookie();
         router.push("/");
         return;
       }
+
+      let roleId = 3;
+      let userId = "";
+      let locationId = "";
+      if (storedUser) {
+        try {
+          const parsed = JSON.parse(storedUser);
+          roleId = Number(parsed.RoleId || parsed.roleId) || 3;
+          userId = parsed.Id || parsed.id || "st-1";
+          locationId = parsed.LocationId || parsed.locationId || "";
+        } catch (e) {}
+      } else if (storedStaff) {
+        try {
+          const parsed = JSON.parse(storedStaff);
+          roleId = Number(parsed.roleId) || 3;
+          userId = parsed.id || "st-1";
+          locationId = parsed.locationId || "";
+        } catch (e) {}
+      }
+
+      if (roleId !== 1) {
+        window.location.href = roleId === 2 ? "/admin" : "/staff";
+        return;
+      }
+
+      setAuthSessionCookie({ userId: userId || "st-1", roleId: 1, locationId });
       setIsAuthChecking(false);
 
       const savedPage = localStorage.getItem("moods_superadmin_active_page");
@@ -298,6 +325,7 @@ export default function SuperAdminPortal() {
       localStorage.removeItem("moods_active_staff");
       localStorage.removeItem("moods_auth_user");
     }
+    clearAuthSessionCookie();
     window.location.href = "/";
   };
 
